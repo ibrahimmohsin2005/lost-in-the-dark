@@ -390,3 +390,39 @@ test('the goal is said at the start, and the result names who won', async ({ pag
   expect(winner.end).toBe('explored');
   await expect(page.getByRole('dialog').getByRole('heading', { level: 2 })).toHaveText(`${names[winner.id]} mapped it with the least walking`);
 });
+
+test('the statistics shown are the record of the race just run', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await choose(page, 1);
+  await button(page, '4x').click();
+  await running(page);
+  await pick(page, 'Drop a wall');
+  await clickBlock(page, ...(await unseen(page)));
+  await expect(ranking(page)).toBeVisible({ timeout: 80_000 });
+  await button(page, 'Full stats').click();
+  const table = page.getByTestId('stats');
+  await expect(table).toBeVisible();
+  const { robots, timings } = await page.evaluate(() => ({ robots: window.raceDebug.frame.robots, timings: window.raceDebug.timings }));
+  const columns = await table.locator('thead th[data-robot]').evaluateAll((heads) => heads.map((h) => (h as HTMLElement).dataset.robot!));
+  const cells = (label: string) => table.locator('tbody tr').filter({ hasText: label }).locator('td').allInnerTexts();
+  const each = (value: (r: any) => string) => columns.map((id) => value(robots.find((r: any) => r.id === id)));
+  const squares = (px: number) => String(Math.round(px / 16));
+  const time = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  expect(await cells('Maze mapped')).toEqual(each((r) => `${Math.floor(r.share * 100 + 1e-6)}%`));
+  expect(await cells('Squares walked to reach 90%')).toEqual(each((r) => (r.at90 === null ? 'not reached' : squares(r.at90))));
+  expect((await cells('Squares walked')).slice(0, 3)).toEqual(each((r) => squares(r.distance)));
+  expect(await cells('Time to finish')).toEqual(each((r) => (r.finishedAt === null ? 'not finished' : time(r.finishedAt))));
+  expect(await cells('Floor mapped per square walked')).toEqual(each((r) => (r.area / 256 / (r.distance / 16)).toFixed(1)));
+  expect(await cells('Decisions made')).toEqual(each((r) => String(timings[r.id].count)));
+  expect(await cells('Time per decision')).toEqual(each((r) => `${Math.round(timings[r.id].total / timings[r.id].count)} ms`));
+  expect(await cells('Turned back by a dropped wall')).toEqual(each((r) => String(r.turnedBack)));
+  // The curve ends where the explorer did.
+  for (const r of robots) expect(r.curve.at(-1)).toEqual([r.distance, r.share]);
+  await expect(page.locator('.chart polyline.line')).toHaveCount(3);
+  await expect(page.getByRole('dialog')).toContainText('The maze was changed 1 time during this race.');
+  await expect(page.getByRole('dialog')).toContainText('not the paper benchmark');
+  await page.locator('.chart').hover({ position: { x: 200, y: 100 } });
+  await expect(page.getByTestId('chart-read')).toContainText('squares walked: ');
+  // It fits a small laptop without scrolling.
+  expect(await page.getByRole('dialog').evaluate((card) => card.scrollHeight - card.clientHeight)).toBeLessThanOrEqual(1);
+});

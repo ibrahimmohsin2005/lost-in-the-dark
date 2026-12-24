@@ -63,6 +63,14 @@ export interface RobotState {
   waiting: Waiting | null;
   /** Where the move its model chose ends, while it is on the way there. */
   target: Spot | null;
+  /** Race time at which it had mapped the maze, if it has. */
+  finishedAt: number | null;
+  /** px walked when it first had 90% mapped. */
+  at90: number | null;
+  /** Times a dropped wall turned it round. */
+  turnedBack: number;
+  /** Its share mapped against px walked, ending at where it is now. */
+  curve: [distance: number, share: number][];
   known: Uint8Array; // its own belief per cell: 0 unknown, 1 floor, 2 wall
   sensing: Uint8Array; // 1 for the cells its latest look reached
 }
@@ -103,6 +111,10 @@ interface Runner {
   end: RaceEnd | null;
   /** Edits it has seen: a decision under way when one comes is made again. */
   changes: number;
+  finishedAt: number | null;
+  at90: number | null;
+  turnedBack: number;
+  curve: [number, number][];
   area: number;
   share: number;
 }
@@ -165,6 +177,7 @@ export class Race {
     const runner: Runner = {
       id, policy, scores: new Float32Array(0), mode: 'decide', segment: null, rest: 0,
       heading: Math.PI / 2, stuck: false, trapped: false, waiting: null, end: null, changes: 0, area: 0, share: 0,
+      finishedAt: null, at90: null, turnedBack: 0, curve: [],
       // The explorer chooses through here, so the scores it used can be reported.
       explorer: new Explorer(id, this.world, start, {
         scores: (g) => policy.scores(g),
@@ -203,6 +216,10 @@ export class Race {
   private measure(runner: Runner): void {
     const unseen = this.told.unseenIn(this.main, runner.explorer.belief);
     runner.share = this.mainSize ? 1 - unseen / this.mainSize : 0;
+    const { distance } = runner.explorer;
+    if (runner.share >= 0.9) runner.at90 ??= distance;
+    const last = runner.curve.at(-1);
+    if (!last || last[1] !== runner.share) runner.curve.push([distance, runner.share]);
   }
 
   private emit(event: RaceEvent): void {
@@ -311,7 +328,10 @@ export class Race {
   }
 
   private end(runner: Runner, reason: RaceEnd): void {
-    if (reason === 'explored') this.free(runner); // shut in, then left with nothing to find
+    if (reason === 'explored') {
+      this.free(runner); // shut in, then left with nothing to find
+      runner.finishedAt = this.t;
+    }
     runner.mode = 'done';
     runner.end = reason;
     this.emit({ t: this.t, robot: runner.id, type: 'done', reason });
@@ -323,7 +343,8 @@ export class Race {
     const changes = runner.changes;
     const from = performance.now();
     const plan = await this.plan(runner);
-    this.onDecision?.(id, performance.now() - from);
+    // Only where its network had a move to choose: a wait costs it nothing.
+    if (plan && !plan.waiting) this.onDecision?.(id, performance.now() - from);
     if (!plan) return this.end(runner, 'error');
     // It saw the maze change meanwhile: decide again with what it now knows.
     if (changes !== runner.changes) return;
@@ -468,6 +489,7 @@ export class Race {
       s.held = false;
       runner.heading += Math.PI;
       this.free(runner);
+      runner.turnedBack++;
       this.emit({ t: this.t, robot: runner.id, type: 'bounce', ...position(runner) });
     } else {
       s.held = true;
@@ -488,14 +510,15 @@ export class Race {
 
   snapshot(): RaceState {
     const robots = this.runners.map((runner): RobotState => {
-      const { id, explorer, heading, area, end, waiting, segment, mode } = runner;
+      const { id, explorer, heading, area, end, waiting, segment, mode, finishedAt, at90, turnedBack, share } = runner;
       const target = mode === 'move' && segment && !segment.back && !segment.held ? centre(segment.to) : null;
       const status: Status = runner.mode === 'done' ? 'done'
         : runner.trapped ? 'trapped' : runner.stuck ? 'stuck' : 'ok';
       return {
         id, ...position(runner), heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
-        distance: explorer.distance, area, share: runner.share, moves: explorer.steps - explorer.refused,
-        refused: explorer.refused, status, end, waiting, target,
+        distance: explorer.distance, area, share, moves: explorer.steps - explorer.refused,
+        refused: explorer.refused, status, end, waiting, target, finishedAt, at90, turnedBack,
+        curve: [...runner.curve, [explorer.distance, share] as [number, number]],
         known: explorer.belief.cells.slice(), sensing: explorer.belief.lit.slice(),
       };
     });

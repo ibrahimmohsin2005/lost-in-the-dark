@@ -4,7 +4,7 @@ import type { RobotId } from '../engine/policy';
 import type { EditKind } from '../engine/world';
 import { createDungeon } from '../scene/dungeon';
 import { ROBOT_NAMES } from '../scene/robots';
-import type { Frame, FromWorker } from '../worker/protocol';
+import type { Frame, FromWorker, Timings } from '../worker/protocol';
 import { el } from './dom';
 import { createFollower, type Point } from './follow';
 import { createPicker } from './picker';
@@ -37,7 +37,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   /** The maze as it stands, for the tests: nothing drawn is read from it. */
   const truth = maze.cells.slice();
 
-  let frame: Frame | null = null;
+  let frame: (Frame & { timings: Timings }) | null = null;
   let tool: EditKind | null = null;
   let paused = false; // by the audience
   let away = document.hidden; // the tab is hidden
@@ -46,6 +46,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   let intro = INTRO_S;
   let goal = GOAL_S;
   let countdownWords = '';
+  let changes = 0; // edits to the maze in this race
   let outro = RESULT_S;
   let heard = performance.now();
   let edits = 0;
@@ -114,7 +115,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     const byId = new Map(frame!.robots.map((r) => [r.id, r]));
     picker.hide();
     engine.retry();
-    hud.result(frame!.ranking.map((id) => byId.get(id)!));
+    hud.result(frame!.ranking.map((id) => byId.get(id)!), frame!.timings, changes);
   };
 
   /** The race is lost: this card stays, and no result follows it. */
@@ -126,7 +127,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     hud.broken(words);
   };
 
-  const take = (next: Frame) => {
+  const take = (next: Frame & { timings: Timings }) => {
     const first = !frame;
     frame = next;
     // The walls changed by hand first: what was seen after it is newer.
@@ -138,6 +139,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
           truth[(event.r + dr) * COLS + event.c + dc] = event.kind === 'drop' ? 0 : 1;
         }
       countdown.restart();
+      changes++;
     }
     for (const { id, known, sensing } of next.maps) {
       const slot = ids.indexOf(id) as 0 | 1 | 2 | 3;

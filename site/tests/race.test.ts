@@ -558,3 +558,33 @@ describe('where an explorer is heading', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('the record of a race', () => {
+  it('holds what its statistics are read from', async () => {
+    const race = new Race(openMaze(), { ariadne: real.ariadne }, { speed: 4 });
+    const events = await run(race, seen('done'), 3000);
+    const done = events.find((e) => e.type === 'done')!;
+    const { curve, distance, share, finishedAt, at90, turnedBack } = robot(race);
+    expect(robot(race).end).toBe('explored');
+    expect(finishedAt).toBe(done.t);
+    expect(curve[0]![0]).toBe(0);
+    expect(curve.at(-1)).toEqual([distance, share]);
+    expect(curve.length).toBeGreaterThan(3);
+    for (let i = 1; i < curve.length; i++) expect(curve[i]![0]).toBeGreaterThanOrEqual(curve[i - 1]![0]);
+    expect(at90).toBe(curve.find(([, s]) => s >= 0.9)![0]);
+    expect(turnedBack).toBe(0);
+  });
+
+  it('counts every turn back from a dropped wall, and only real decisions', async () => {
+    const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
+    let decisions = 0;
+    race.onDecision = () => decisions++;
+    await wait(race, 800);
+    race.edit('drop', 5, 2);
+    race.speed = 1;
+    const events = await run(race, seen('arrive'));
+    expect(robot(race).turnedBack).toBe(count([...events, ...race.drain()], 'bounce'));
+    expect(robot(race)).toMatchObject({ finishedAt: null, at90: null });
+    expect(decisions).toBeGreaterThan(0);
+  });
+});

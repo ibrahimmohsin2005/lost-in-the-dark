@@ -265,6 +265,114 @@
   font-weight: 500;
 }
 
+.ranking[hidden],
+.full-stats[hidden] {
+  display: none;
+}
+.ranking .big {
+  white-space: nowrap;
+  font: 700 clamp(22px, 1.6vw, 32px) var(--head);
+}
+.race-card:has(.ranking) {
+  max-width: min(94vw, 1100px);
+}
+.ranking h3 {
+  white-space: nowrap;
+}
+.ranking li {
+  grid-template-columns: minmax(9em, 1fr) auto auto auto;
+}
+.race-over.wide .race-card {
+  max-width: min(96vw, 1500px);
+  padding: 16px 24px 18px;
+}
+.race-over.wide .race-card h2 {
+  margin-bottom: 8px;
+  font-size: clamp(24px, 2vw, 38px);
+}
+.race-over.wide .card-actions {
+  margin-top: 8px;
+}
+.stats-pair {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+.stats {
+  border-collapse: collapse;
+  font-size: clamp(17px, 1.25vw, 23px);
+}
+.stats th,
+.stats td {
+  padding: 7px 12px;
+  border-bottom: 1px solid rgb(60 36 14 / 30%);
+}
+.stats thead th {
+  font: 900 1.05em var(--head);
+  border-bottom: 4px solid var(--own, transparent);
+}
+.stats tbody th {
+  max-width: 12em;
+  text-align: left;
+  font-weight: 500;
+}
+.stats td.best {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.stats td.best::before {
+  content: '★ ';
+}
+.chart-box {
+  width: clamp(440px, 40vw, 700px);
+}
+.chart {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.chart text {
+  font-family: var(--body);
+  font-size: 15px;
+  fill: currentColor;
+}
+.chart .name {
+  font-weight: 700;
+}
+.chart .rule {
+  stroke: currentColor;
+  stroke-opacity: 0.22;
+}
+.chart polyline {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .edge {
+  stroke: #2a180a;
+  stroke-width: 7;
+}
+.chart .line {
+  stroke-width: 3.5;
+}
+.chart .dot {
+  stroke: #2a180a;
+  stroke-width: 2;
+}
+.chart .cursor {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.chart-read,
+.stats-note,
+.race-card p.chart-read,
+.race-card p.stats-note {
+  margin: 8px 0 0;
+  font-size: clamp(15px, 1.05vw, 19px);
+}
+
 /* Waiting for the networks. */
 .loading-hall > h2 {
   position: fixed;

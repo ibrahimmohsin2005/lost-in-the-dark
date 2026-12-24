@@ -5,6 +5,8 @@ import { ROBOT_COLOURS, ROBOT_NAMES } from '../scene/robots';
 import type { Runner } from '../worker/protocol';
 import { button, el } from './dom';
 import { RACERS } from './racers';
+import type { Timings } from '../worker/protocol';
+import { createStats } from './stats';
 import { clock, doing, ending, percent, squares, verdict } from './words';
 
 export const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -132,11 +134,11 @@ export function createHud(name: string, actions: HudActions) {
       c.state.textContent = words;
       c.card.classList.toggle('alarm', alarm);
     },
-    result(ranked: readonly Runner[]) {
+    result(ranked: readonly Runner[], timings: Timings, edits: number) {
       say('');
-      show(
-        el('h2', {}, verdict(ranked.map((r) => ({ name: ROBOT_NAMES[r.id], end: r.end, distance: r.distance })))),
-        el(
+      // The summary first: three numbers each, large. The rest is a click away.
+      const title = el('h2', {}, verdict(ranked.map((r) => ({ name: ROBOT_NAMES[r.id], end: r.end, distance: r.distance }))));
+      const summary = el(
           'ol',
           { class: 'ranking', 'data-testid': 'ranking' },
           ...ranked.map((r) =>
@@ -145,17 +147,32 @@ export function createHud(name: string, actions: HudActions) {
                 'li',
                 { 'data-robot': r.id },
                 el('h3', {}, ROBOT_NAMES[r.id]),
-                el('span', {}, `${percent(r.share)} explored`),
-                el('span', {}, `${squares(r.distance)} walked`),
+                el('span', { class: 'big' }, `${percent(r.share)} explored`),
+                el('span', { class: 'big' }, `${squares(r.distance)} walked`),
+                el('span', { class: 'big' }, r.finishedAt === null ? 'not finished' : `in ${clock(r.finishedAt)}`),
                 el('span', { class: 'state' }, r.end === 'error' ? `${ROBOT_NAMES[r.id]} stopped working` : ending(r.end)),
               ),
               r.id,
             ),
           ),
-        ),
+        );
+      // In the order of the cards beside the dungeon, not of the ranking.
+      const stats = createStats(RACERS.flatMap((id) => ranked.filter((r) => r.id === id)), timings, edits);
+      stats.hidden = true;
+      const more = button('Full stats', 'btn big', () => {
+        stats.hidden = !stats.hidden;
+        summary.toggleAttribute('hidden', !stats.hidden);
+        more.textContent = stats.hidden ? 'Full stats' : 'Summary';
+        over.classList.toggle('wide', !stats.hidden);
+      });
+      show(
+        title,
+        summary,
+        stats,
         el(
           'div',
           { class: 'card-actions' },
+          more,
           button('Race again', 'btn big gold', actions.again),
           button('Edit maze', 'btn big', actions.edit),
           button('Pick another', 'btn big', actions.maps),
@@ -170,6 +187,7 @@ export function createHud(name: string, actions: HudActions) {
       );
     },
     clear() {
+      over.classList.remove('wide');
       over.hidden = true;
     },
   };

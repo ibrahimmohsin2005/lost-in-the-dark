@@ -6,7 +6,9 @@ import type { Policy } from '../src/engine/policy';
 import type { EditKind } from '../src/engine/world';
 import { createEngine } from '../src/ui/engine';
 import { createFollower } from '../src/ui/follow';
+import { statRows } from '../src/ui/stats';
 import { clock, createCountdown, doing, editWords, percent, verdict } from '../src/ui/words';
+import type { Runner } from '../src/worker/protocol';
 import { download } from '../src/worker/download';
 import { createHost, type HostDeps } from '../src/worker/host';
 import { createPace } from '../src/worker/pace';
@@ -396,5 +398,35 @@ describe('the title of the result', () => {
     expect(verdict([r('A', null, 100), r('B', 'stuck', 120)])).toBe('Race ended early: nobody had mapped the whole maze');
     expect(verdict([r('A', 'explored', 100), r('B', null, 40)])).toContain('before the others finished');
     expect(verdict([r('A', 'explored', 100), r('B', 'explored', 100)])).toBe('A and B tie: the same walking');
+  });
+});
+
+describe('the statistics of a race', () => {
+  const runner = (id: 'ariadne' | 'large', over: object) => ({
+    id, share: 1, distance: 1600, area: 256 * 500, finishedAt: 65_000, at90: 1200, turnedBack: 2, end: 'explored', ...over,
+  }) as unknown as Runner;
+  const rows = () => statRows(
+    [runner('ariadne', {}), runner('large', { share: 0.5, distance: 320, area: 256 * 200, finishedAt: null, at90: null, turnedBack: 0, end: 'stuck' })],
+    { ariadne: { count: 40, total: 500, worst: 30 }, large: { count: 10, total: 100, worst: 20 } },
+  );
+  const row = (label: string) => rows().find((r) => r.label === label)!;
+
+  it('reads every value from the race', () => {
+    expect(row('Maze mapped').values).toEqual(['100%', '50%']);
+    expect(row('Squares walked').values).toEqual(['100', '20']);
+    expect(row('Time to finish').values).toEqual(['1:05', 'not finished']);
+    expect(row('Floor mapped per square walked').values).toEqual(['5.0', '10.0']);
+    expect(row('Squares walked to reach 90%').values).toEqual(['75', 'not reached']);
+    expect(row('Decisions made').values).toEqual(['40', '10']);
+    expect(row('Time per decision').values).toEqual(['13 ms', '10 ms']);
+    expect(row('Turned back by a dropped wall').values).toEqual(['2', '0']);
+  });
+
+  it('marks the best, and never a walk that did not finish the maze', () => {
+    expect(row('Maze mapped').best).toEqual([true, false]);
+    expect(row('Squares walked').best).toEqual([true, false]);
+    expect(row('Time to finish').best).toEqual([true, false]);
+    expect(row('Time per decision').best).toEqual([false, true]);
+    expect(row('Decisions made').best).toEqual([false, false]);
   });
 });
