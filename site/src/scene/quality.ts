@@ -20,6 +20,9 @@ export function createQuality(renderer: { setPixelRatio(ratio: number): void }, 
   let fastTime = 0;
   let checkTime = 0;
   let checkFrames = 0;
+  // A climb that does not hold doubles the wait for the next, so two tiers cannot trade places.
+  let climbAfter = 10;
+  let climbed = false;
 
   const reset = () => (slowTime = slowFrames = fastTime = checkTime = checkFrames = 0);
   const apply = () => renderer.setPixelRatio(tier === 4 ? full * 0.75 : full);
@@ -50,10 +53,17 @@ export function createQuality(renderer: { setPixelRatio(ratio: number): void }, 
         checkTime = checkFrames = 0;
       }
       if (slowTime >= 2 - 1e-9) {
-        if (slowFrames / slowTime < 45) return move(1);
+        if (slowFrames / slowTime < 45) {
+          if (climbed) climbAfter *= 2;
+          climbed = false;
+          return move(1);
+        }
         slowTime = slowFrames = 0;
       }
-      if (fastTime >= 10 - 1e-9) move(-1);
+      if (fastTime >= climbAfter - 1e-9) {
+        climbed = tier > 0;
+        move(-1);
+      }
     },
     onChange(cb) {
       listeners.push(cb);

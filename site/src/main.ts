@@ -7,7 +7,10 @@ import './styles.css';
 
 // ?maze=81 picks a gallery maze; ?tier=0 pins the effects; ?at=1500 holds the rise at 1.5 s.
 const params = new URLSearchParams(location.search);
-const number = (name: string) => (params.has(name) ? Number(params.get(name)) : undefined);
+const number = (name: string) => {
+  const value = Number(params.get(name) ?? NaN);
+  return Number.isFinite(value) ? value : undefined;
+};
 
 const canvas = document.createElement('canvas');
 document.querySelector('#app')!.replaceChildren(canvas);
@@ -26,8 +29,8 @@ for (const { c, r } of wallCells(maze)) {
 }
 stage.frame(box);
 
-const tier = number('tier');
-const quality = createQuality(stage.renderer, tier === undefined ? undefined : (tier as Tier));
+const tier = ([0, 1, 2, 3, 4] as const).find((t: Tier) => t === number('tier'));
+const quality = createQuality(stage.renderer, tier);
 quality.onChange((t) => stage.setTier(t));
 stage.setTier(quality.tier);
 stage.onFrame((dt) => {
@@ -35,7 +38,7 @@ stage.onFrame((dt) => {
   walls.update(dt);
 });
 
-const look = { risen: false, drawCalls: () => stage.renderer.info.render.calls };
+const look = { risen: false, drawCalls: () => stage.renderer.info.render.calls, tier: () => quality.tier };
 Object.assign(window, { look });
 
 const at = number('at');

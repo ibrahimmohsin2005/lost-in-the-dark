@@ -7,6 +7,8 @@ import { COLS, ROWS } from '../engine/grid';
 
 export const BACKGROUND = 0x05070d;
 export const WALL_HEIGHT = 1.2;
+/** Mirrored walls live on this camera layer, so the effects tier reaches walls made later. */
+export const REFLECTION_LAYER = 1;
 
 /** One texel per cell: R = current wall height, G = drawn wall, B = free. */
 export function createCellTexture(data: Uint8Array): THREE.DataTexture {
@@ -49,7 +51,7 @@ function createNoise(size = 256): THREE.DataTexture {
 export const uniforms = {
   uRoom: { value: 1 }, // room light, 1 before lights out
   uEdge: { value: 1 }, // lit top edges
-  uGlow: { value: 1 }, // soft halo round the edges, off at low quality
+  uGlow: { value: 1 }, // halos and cast shadows, both skipped at low quality
   uChalk: { value: 0 },
   uChalkRadius: { value: 0 },
   uCells: { value: null as THREE.DataTexture | null },
@@ -162,7 +164,7 @@ void main() {
       if (strength == 0.0) continue;
       float e = line(side[i], vOpen[i] > 0.6 ? 0.06 : 0.035) * strength;
       edge = max(edge, e);
-      halo = max(halo, exp(-side[i] * 7.0) * step(0.6, vOpen[i]));
+      if (uGlow > 0.0) halo = max(halo, exp(-side[i] * 7.0) * step(0.6, vOpen[i]));
     }
     vec4 corner = vec4(
       length(vec2(side.y, side.x)), length(vec2(side.y, side.z)),
@@ -170,7 +172,7 @@ void main() {
     for (int i = 0; i < 4; i++) {
       if (vCorner[i] == 0.0) continue;
       edge = max(edge, line(corner[i], 0.06));
-      halo = max(halo, exp(-corner[i] * 7.0));
+      if (uGlow > 0.0) halo = max(halo, exp(-corner[i] * 7.0));
     }
   } else {
     int face = n.z < -0.5 ? 0 : n.x > 0.5 ? 1 : n.z > 0.5 ? 2 : 3;
@@ -179,7 +181,7 @@ void main() {
     color *= mix(0.3, 1.0, smoothstep(0.0, 0.75, vWorld.y));
     if (open > 0.6) {
       edge = line(drop, 0.022) * 0.8;
-      halo = exp(-drop * 4.2) * 0.7;
+      if (uGlow > 0.0) halo = exp(-drop * 4.2) * 0.7;
     } else if (open > 0.0) {
       edge = line(drop, 0.015) * 0.22;
     }
@@ -253,7 +255,7 @@ void main() {
   // Soft shadows thrown by the key light: walk towards it over the height grid.
   float shadow = 0.0;
   vec2 toLight = KEY_DIR.xz / KEY_DIR.y * ${WALL_HEIGHT.toFixed(2)};
-  for (int i = 1; i <= 5 && nearGrid; i++) {
+  for (int i = 1; i <= 5 && nearGrid && uGlow > 0.0; i++) {
     float t = float(i) / 5.0;
     vec2 q = g + toLight * t * 1.15;
     // Off the grid the texture would repeat its edge cells as long streaks.
@@ -282,7 +284,7 @@ void main() {
   }
 
   if (uChalk > 0.001) {
-    float drawn = smoothstep(uChalkRadius + 0.4, uChalkRadius - 2.0, length(vWorld.xz));
+    float drawn = 1.0 - smoothstep(uChalkRadius - 2.0, uChalkRadius + 0.4, length(vWorld.xz));
     float front = exp(-abs(length(vWorld.xz) - uChalkRadius + 0.8) * 0.9);
     float aa = fwidth(g.x) + fwidth(g.y);
     float dust = texture2D(uNoise, g * 0.23).g * 0.6 + texture2D(uNoise, g * 0.11).b * 0.4;
@@ -290,8 +292,11 @@ void main() {
     float w = max(0.042, aa * 0.8) * (0.8 + 0.4 * dust);
     float stroke = (1.0 - smoothstep(w - aa * 0.6, w + aa * 0.6, chalk)) * grit;
     stroke = max(stroke, (1.0 - smoothstep(w * 0.5, w * 0.5 + aa, rim)) * grit * 0.16);
-    float glow = exp(-chalk * 6.0) * 0.085 + exp(-chalk * 1.8) * 0.018;
-    color += EDGE * (stroke * (0.75 + front) + glow * uGlow * (1.0 + front)) * drawn * uChalk;
+    float glow = 0.0;
+    if (uGlow > 0.0) {
+      glow = exp(-chalk * 6.0) * 0.085 + exp(-chalk * 1.8) * 0.018;
+    }
+    color += EDGE * (stroke * (0.75 + front) + glow * (1.0 + front)) * drawn * uChalk;
   }
 
   // Let the mirrored walls show through the polished table, not the matte boards.
