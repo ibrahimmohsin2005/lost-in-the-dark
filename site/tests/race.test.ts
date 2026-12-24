@@ -306,3 +306,81 @@ describe('engine guards', () => {
     }
   });
 });
+
+describe('a model that stops working', () => {
+  const ids = ['ariadne', 'large', 'hdplanner'] as const;
+  const broken: Policy = {
+    scores: async () => {
+      throw new Error('the model broke');
+    },
+    choose: async () => 0,
+  };
+  const silent: Policy = { scores: () => new Promise(() => {}), choose: async () => 0 };
+  const walker = () => toward([600, 39]);
+  const trio = (at: number, bad: Policy) =>
+    Object.fromEntries(ids.map((id, i) => [id, i === at ? bad : walker()]));
+  const state = (race: Race, id: RobotId) => race.snapshot().robots.find((r) => r.id === id)!;
+
+  it.each([[0, 'first'], [1, 'in the middle'], [2, 'last']])(
+    'retires only it, when it is %s in order: the others carry on',
+    async (at) => {
+      const race = new Race(openMaze(), trio(at, broken));
+      const events = await run(race, () => race.snapshot().t > 3000);
+      const failed = ids[at]!;
+      expect(state(race, failed)).toMatchObject({ status: 'done', end: 'error', ...START, distance: 0 });
+      expect(events.filter((e) => e.type === 'done')).toEqual([expect.objectContaining({ robot: failed, reason: 'error' })]);
+      for (const id of ids.filter((i) => i !== failed)) {
+        expect(state(race, id).distance).toBeGreaterThan(40);
+      }
+      // However little the others saw, it ranks below them.
+      expect(race.snapshot().ranking[2]).toBe(failed);
+    },
+  );
+
+  it('tries a failed decision once more, and carries on if that works', async () => {
+    let calls = 0;
+    const good = walker();
+    const once: Policy = {
+      ...good,
+      scores: async (g) => {
+        if (++calls === 2) throw new Error('a passing fault');
+        return good.scores(g);
+      },
+    };
+    const race = new Race(openMaze(), { ariadne: once });
+    await run(race, () => race.snapshot().t > 3000);
+    expect(calls).toBeGreaterThan(2);
+    expect(robot(race).end).toBeNull();
+    expect(robot(race).distance).toBeGreaterThan(40);
+  });
+
+  it('gives up on one that never answers, and can still be edited meanwhile', async () => {
+    const race = new Race(openMaze(), trio(1, silent), { timeoutMs: 50 });
+    const first = race.tick(100);
+    expect(race.edit('drop', 30, 20)).toEqual({ ok: true });
+    const events = [...await first, ...await run(race, () => race.snapshot().t > 3000)];
+    expect(state(race, 'large')).toMatchObject({ status: 'done', end: 'error' });
+    expect(events.filter((e) => e.type === 'done')).toHaveLength(1);
+    expect(state(race, 'ariadne').distance).toBeGreaterThan(40);
+    expect(state(race, 'hdplanner').distance).toBeGreaterThan(40);
+  });
+
+  it('ends the race when every one has failed', async () => {
+    const race = new Race(openMaze(), { ariadne: broken, large: broken, hdplanner: silent }, { timeoutMs: 50 });
+    await race.tick(100);
+    expect(race.snapshot().done).toBe(true);
+    expect(race.snapshot().robots.map((r) => r.end)).toEqual(['error', 'error', 'error']);
+  });
+
+  it('waits 5 s of real time before calling a model silent', async () => {
+    vi.useFakeTimers();
+    const race = new Race(openMaze(), { ariadne: silent });
+    const ticking = race.tick(100);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(robot(race).end).toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    await ticking;
+    expect(robot(race).end).toBe('error');
+    vi.useRealTimers();
+  });
+});

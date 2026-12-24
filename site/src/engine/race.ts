@@ -14,7 +14,7 @@ import { WIDTH } from './pixels';
 import { bestMove, type Policy, type RobotId } from './policy';
 import {
   EXPLORED_LEFT, Explorer, inEditRange, tooClose, waitingEnd, World,
-  type EditKind, type EndReason, type Point,
+  type EditKind, type EndReason, type Plan, type Point,
 } from './world';
 
 export const SPEED = 20; // px a second at 1x
@@ -24,8 +24,11 @@ const MAX_TICK = 100; // ms: a later or longer tick does not make anyone jump
 const REFUSAL_REST = 10; // px of travel an explorer stands for after a refusal
 const ORDER: readonly RobotId[] = ['ariadne', 'large', 'hdplanner', 'ours'];
 const EPSILON = 1e-9;
+const TIMEOUT = 5000; // ms of real time a decision may take before its model has failed
 
 export type Status = 'ok' | 'stuck' | 'trapped' | 'done';
+/** 'error': its model stopped working, and it takes no further part. */
+export type RaceEnd = EndReason | 'error';
 export type EditResult = { ok: true } | { ok: false; why: 'robot' | 'border' | 'cooldown' | 'nothing' | 'over' };
 
 interface Spot { x: number; y: number }
@@ -37,7 +40,7 @@ export type RaceEvent = { t: number; robot?: RobotId } & (
   | { type: 'refused'; target: Spot }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'trapped'; reason: 'trapped' | 'stopped' | 'walled in' }
-  | { type: 'done'; reason: EndReason }
+  | { type: 'done'; reason: RaceEnd }
   | { type: 'edit'; kind: EditKind; c: number; r: number }
 );
 
@@ -51,7 +54,7 @@ export interface RobotState {
   moves: number;
   refused: number; // moves refused or turned back
   status: Status;
-  end: EndReason | null;
+  end: RaceEnd | null;
   known: Uint8Array; // its own belief per cell: 0 unknown, 1 floor, 2 wall
   sensing: Uint8Array; // 1 for the cells its latest look reached
 }
@@ -60,7 +63,10 @@ export interface RaceState {
   t: number; // ms
   done: boolean;
   robots: RobotState[];
-  /** Explored first, by shortest distance; then everyone else by area explored. */
+  /**
+   * Explored first, by shortest distance; then everyone else by area explored; a
+   * failed model's explorer after all of those.
+   */
   ranking: RobotId[];
 }
 
@@ -85,7 +91,7 @@ interface Runner {
   heading: number;
   stuck: boolean;
   trapped: boolean;
-  end: EndReason | null;
+  end: RaceEnd | null;
   area: number;
 }
 
@@ -116,9 +122,11 @@ export class Race {
   private closed = false;
   private busy = false;
   private events: RaceEvent[] = [];
+  private readonly timeoutMs: number;
 
-  constructor(maze: Maze, policies: Partial<Record<RobotId, Policy>>, { speed = 1 } = {}) {
+  constructor(maze: Maze, policies: Partial<Record<RobotId, Policy>>, { speed = 1, timeoutMs = TIMEOUT } = {}) {
     this.speed = speed;
+    this.timeoutMs = timeoutMs;
     this.world = new World(maze);
     const start = startPx(maze);
     const regions = this.world.regions();
@@ -247,7 +255,7 @@ export class Race {
     return this.world.unseenIn(this.main, runner.explorer.belief) <= EXPLORED_LEFT;
   }
 
-  private end(runner: Runner, reason: EndReason): void {
+  private end(runner: Runner, reason: RaceEnd): void {
     runner.mode = 'done';
     runner.end = reason;
     this.emit({ t: this.t, robot: runner.id, type: 'done', reason });
@@ -257,7 +265,8 @@ export class Race {
     if (this.explored(runner)) return this.end(runner, 'explored');
     const { explorer, id } = runner;
     const edits = this.edits;
-    const plan = await explorer.plan();
+    const plan = await this.plan(runner);
+    if (!plan) return this.end(runner, 'error');
     // The maze changed meanwhile: decide again with what it now knows.
     if (edits !== this.edits) return;
 
@@ -294,6 +303,26 @@ export class Race {
       from: explorer.pos, to: target, length: Math.hypot(target[0] - x, target[1] - y),
       at: 0, back: false, held: false,
     };
+  }
+
+  /**
+   * The explorer's next decision, or null if its model has stopped working: it
+   * failed twice running, or did not answer in time. One that is silent is not
+   * asked again, as the first call still holds its buffers.
+   */
+  private async plan({ id, explorer }: Runner): Promise<Plan | null> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const silent = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), this.timeoutMs)));
+      try {
+        return await Promise.race([explorer.plan(), silent]);
+      } catch (error) {
+        console.error(`${id} could not decide`, error);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return null;
   }
 
   private free(runner: Runner): void {
@@ -374,8 +403,9 @@ export class Race {
       };
     });
     const explored = (r: RobotState) => r.end === 'explored';
+    const failed = (r: RobotState) => r.end === 'error';
     const ranking = [...robots].sort((a, b) =>
-      Number(explored(b)) - Number(explored(a)) || (explored(a) ? a.distance - b.distance : b.area - a.area));
+      Number(failed(a)) - Number(failed(b)) || Number(explored(b)) - Number(explored(a)) || (explored(a) ? a.distance - b.distance : b.area - a.area));
     return { t: this.t, done: robots.every((r) => r.status === 'done'), robots, ranking: ranking.map((r) => r.id) };
   }
 }
