@@ -145,7 +145,17 @@ function flipUnseen(m: Maze, lit: Uint8Array) {
   return { other, changed };
 }
 
+/**
+ * The dungeon puts some work off after a frame that took over 1 ms. Tests that
+ * compare two scenes part way through give it a clock, so both put off the same.
+ */
+type Clock = () => number;
+const useClock = (clock: Clock) => vi.spyOn(performance, 'now').mockImplementation(clock);
+/** No frame ever looks slow. */
+const still: Clock = () => 0;
+
 describe('I2 the undiscovered layout never leaks', () => {
+  beforeEach(() => void useClock(still));
   /** Four places an explorer passes, each seen and built on top of the one before. */
   const history = (m: Maze) => [[1, 1], [3, 1], [3, 3], [1, 3]].map(([x, y]) => ({ x: (m.start.c + x!) * 16, y: (m.start.r + y!) * 16 }));
 
@@ -187,6 +197,40 @@ describe('I2 the undiscovered layout never leaks', () => {
     }
     expect(found).toEqual([]);
   });
+});
+
+describe('the clock changes only when things are built, never what', () => {
+  /** Every frame looks slow. */
+  const slow = (): Clock => {
+    let t = 0;
+    return () => (t += 10);
+  };
+  /** Slow one time in three, in a fixed order. */
+  const uneven = (seed: number): Clock => {
+    let t = 0;
+    return () => (t += (seed = (seed * 48271) % 2147483647) % 3 ? 0.01 : 5);
+  };
+
+  it('finishes with one and the same scene on a fast, a slow and an uneven machine', () => {
+    const m = maze(120);
+    const build = (clock: Clock) => {
+      useClock(clock);
+      const { dungeon } = makeDungeon();
+      const sense = createSense(1);
+      const out = [[1, 1], [3, 1], [3, 3], [1, 3]].map(([x, y]) => {
+        const spot = { x: (m.start.c + x!) * 16, y: (m.start.r + y!) * 16 };
+        sense.look(m, [spot]);
+        dungeon.fog.setKnown(0, sense.known[0]!);
+        dungeon.robots.forEach((r) => r.setPose(spot.x, spot.y, 0));
+        run(dungeon, 240); // long enough for everything put off to be done
+        return sceneData(dungeon);
+      });
+      dungeon.dispose();
+      return out;
+    };
+    const fast = build(still);
+    for (const clock of [slow(), uneven(1), uneven(99)]) expect(build(clock)).toEqual(fast);
+  }, 60_000);
 });
 
 describe('I3 a wall set by hand (R21)', () => {

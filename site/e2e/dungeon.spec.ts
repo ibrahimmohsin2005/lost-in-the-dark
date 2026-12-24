@@ -75,27 +75,35 @@ test('the scripted walk reveals ground, adds a wall and takes one away', async (
 });
 
 test('at 30 frames a second no explorer outruns its own light', async ({ page }) => {
-  // Every other frame of the real page, as a slow machine would give it.
+  // The real page, told that exactly a thirtieth of a second passes between frames:
+  // what a 30 fps machine sees, however busy the one running the test is.
   await page.addInitScript(() => {
     const frame = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (cb) => window.setTimeout(() => frame(cb), 25);
+    let count = 0;
+    let real = -1;
+    window.requestAnimationFrame = (cb) =>
+      frame((t) => {
+        // Callbacks of one real frame share one tick of the clock.
+        if (t !== real) count++;
+        real = t;
+        cb((count * 1000) / 30);
+      });
   });
   await open(page, 'demo=1&maze=81&tier=0');
   const out = await page.evaluate(async () => {
-    await new Promise((done) => setTimeout(done, 1000));
-    let frames = 0;
+    const next = () => new Promise((done) => window.requestAnimationFrame(done));
+    for (let i = 0; i < 30; i++) await next();
+    const from = window.walk.clock;
     let worst = 0;
-    const from = performance.now();
-    while (performance.now() - from < 10_000) {
-      await new Promise((done) => window.requestAnimationFrame(done));
-      frames++;
+    for (let i = 0; i < 300; i++) {
+      await next();
       worst = Math.max(worst, window.dungeon.lightLag());
     }
-    return { worst, fps: (frames * 1000) / (performance.now() - from) };
+    return { worst, step: (window.walk.clock - from) / 300 };
   });
-  console.log(`light lag at ${out.fps.toFixed(1)} fps: ${out.worst.toFixed(3)} cells`);
-  expect(out.fps).toBeLessThan(34);
-  expect(out.fps).toBeGreaterThan(22);
+  console.log(`light lag at 30 fps: ${out.worst.toFixed(3)} cells`);
+  // Ten seconds of the walk went by, at the pace asked for.
+  expect(out.step).toBeCloseTo(1 / 30, 3);
   expect(out.worst).toBeLessThan(0.5);
 });
 

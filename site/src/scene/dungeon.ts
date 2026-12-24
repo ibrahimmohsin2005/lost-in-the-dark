@@ -10,7 +10,7 @@ import type { Assets } from '../dungeon/assets';
 import { createFlames, type Flame } from '../dungeon/flames';
 import { knownPoints } from '../dungeon/framing';
 import { isFloor } from '../dungeon/known';
-import { createLightMap, type Source } from '../dungeon/lightmap';
+import { createLightMap, PER_UNIT, type Source } from '../dungeon/lightmap';
 import { braziers, EDGE_Y, edgeTorches, TORCH_OUT, TORCH_Y } from '../dungeon/props';
 import { uniforms } from '../dungeon/shade';
 import { candleFlames } from '../dungeon/story';
@@ -189,7 +189,10 @@ export function createDungeon(options: DungeonOptions): Dungeon {
     const own: Source[] = robots.map((r, i) => {
       const f = r.fire(time);
       fires.push({ x: r.flame.x, y: r.flame.y, z: r.flame.z, size: f.size, colour: f.colour, core: f.core, seed: 1000 + i });
-      return { id: r.id, x: r.object.position.x, z: r.object.position.z, height: 2.1, colour: f.colour, power: f.power, radius: 5.2 };
+      // On the light map's own grid: a share is kept while the light stays on one
+      // spot of it, so it must not depend on just when it was worked out.
+      const snap = (v: number) => Math.round(v * PER_UNIT) / PER_UNIT;
+      return { id: r.id, x: snap(r.object.position.x), z: snap(r.object.position.z), height: 2.1, colour: f.colour, power: f.power, radius: 5.2 };
     });
     flames.set(fires);
     // A few shares and squares a frame, so no frame carries a whole relighting.
