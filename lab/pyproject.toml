@@ -7,7 +7,7 @@ name = "darklab"
 version = "0.1.0"
 description = "Reference engine, training and evaluation for Lost in the Dark"
 requires-python = ">=3.11"
-dependencies = ["numpy", "pillow"]
+dependencies = ["numpy", "pillow", "scipy", "torch", "onnx", "onnxruntime"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
@@ -17,4 +17,12 @@ packages = ["darklab"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: whole races; leave out with -m 'not slow'"]
 norecursedirs = [".*", "vendor*", "*.egg-info"]
+filterwarnings = [
+    # The legacy ONNX exporter darklab.export uses on purpose.
+    "ignore:You are using the legacy TorchScript-based ONNX export:DeprecationWarning",
+    "ignore:The feature will be removed. Please remove usage of this function:DeprecationWarning:torch.onnx",
+    # Its note on indexing with negative values; ours come from argmax.
+    "ignore:Exporting aten..index operator of advanced indexing:UserWarning:torch.onnx",
+]

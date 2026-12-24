@@ -1,11 +1,10 @@
 import json
-from collections import Counter
 
 import numpy as np
 import pytest
 
 from conftest import LAB, REPO
-from darklab.gallery import build_gallery, choose_eval_ids
+from darklab.gallery import build_gallery, choose_eval_ids, eval_pool
 from darklab.grid import decode, from_png
 
 GALLERY = REPO / "site" / "public" / "data" / "gallery.json"
@@ -63,19 +62,24 @@ def test_no_one_wide_cells(mazes):
         assert not (c & ~covered).any(), f"maze {number}"
 
 
-def test_eval_set_is_separate(maps, mazes):
+def test_eval_set_is_separate(maps, gallery, mazes):
     names = json.loads(EVAL_IDS.read_text())["mazes"]
     assert len(names) == len(set(names)) == 300
-    used_early = sorted((p.name for p in (maps / "test").glob("*.png")), reverse=True)[:30]
-    assert not set(names) & set(used_early)
+    every = sorted((p.name for p in (maps / "test").glob("*.png")), reverse=True)
+    used_early = set(every[:30])
+    assert not set(names) & used_early
 
-    # Compared by content: the authors' `test` folder repeats mazes under other names.
-    seen = {m.cells.tobytes() for m in mazes}
-    seen |= {from_png(p).cells.tobytes() for p in (maps / "complex").glob("*.png")}
-    seen |= {from_png(maps / "test" / n).cells.tobytes() for n in used_early}
-    held_out = Counter(from_png(maps / "test" / n).cells.tobytes() for n in names)
-    assert not set(held_out) & seen
-    assert max(held_out.values()) == 1
+    # Gallery mazes are matched by content: they come from other folders.
+    in_gallery = {m.cells.tobytes() for m in mazes}
+    content = {n: from_png(maps / "test" / n).cells.tobytes() for n in every}
+    assert not {content[n] for n in names} & in_gallery
+
+    # Those two exclusions are the only ones.
+    eligible = {n for n in every if n not in used_early and content[n] not in in_gallery}
+    pool = eval_pool(maps, gallery)
+    assert len(pool) == len(eligible)
+    assert set(pool) == eligible
+    assert set(names) <= eligible
 
 
 def test_committed_files_are_reproducible(maps, gallery):

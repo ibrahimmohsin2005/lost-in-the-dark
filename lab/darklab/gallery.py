@@ -20,11 +20,6 @@ EVAL_SEED = 2026
 USED_IN_EARLY_TESTS = 30
 
 
-def _key(path: Path) -> bytes:
-    """A maze's content, ignoring its file name and start."""
-    return from_png(path).cells.tobytes()
-
-
 def build_gallery(maps: Path) -> list[dict]:
     gallery, seen = [], set()
     for folder, level in LEVELS:
@@ -42,24 +37,23 @@ def build_gallery(maps: Path) -> list[dict]:
     return gallery
 
 
-def choose_eval_ids(maps: Path, gallery: list[dict]) -> dict:
-    """300 `test` mazes that are not in the gallery, in `complex`, or used early.
+def eval_pool(maps: Path, gallery: list[dict]) -> list[str]:
+    """Names of the `test` mazes that may be used for evaluation.
 
-    Matching is by content, because `test` contains the `complex` mazes.
+    Left out: the gallery mazes, matched by content because they come from other
+    folders, and the names already used in early tests.
     """
     names = sorted(path.name for path in (maps / "test").glob("*.png"))
     used_early = set(sorted(names, reverse=True)[:USED_IN_EARLY_TESTS])
-    excluded = {decode(entry["code"]).cells.tobytes() for entry in gallery}
-    excluded |= {_key(path) for path in (maps / "complex").glob("*.png")}
-    excluded |= {_key(maps / "test" / name) for name in used_early}
+    in_gallery = {decode(entry["code"]).cells.tobytes() for entry in gallery}
+    return [
+        name for name in names
+        if name not in used_early and from_png(maps / "test" / name).cells.tobytes() not in in_gallery
+    ]
 
-    candidates = []
-    for name in names:
-        key = _key(maps / "test" / name)
-        if key not in excluded:
-            excluded.add(key)
-            candidates.append(name)
-    chosen = random.Random(EVAL_SEED).sample(candidates, EVAL_COUNT)
+
+def choose_eval_ids(maps: Path, gallery: list[dict]) -> dict:
+    chosen = random.Random(EVAL_SEED).sample(eval_pool(maps, gallery), EVAL_COUNT)
     return {"seed": EVAL_SEED, "folder": "test", "mazes": sorted(chosen)}
 
 
