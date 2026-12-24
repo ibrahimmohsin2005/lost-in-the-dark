@@ -25,10 +25,14 @@ export interface Account {
 
 export const blankAccount = (): Account => ({ known: blankKnown(), seen: new Uint32Array(COLS * ROWS) });
 
-/** Takes a report, marking with `now` only the cells that differ from the one before. */
-export function hear(account: Account, report: Known, now: number) {
+/**
+ * Takes a report, marking with `now` the cells that differ from the one before
+ * and those being looked at now (`lit`), changed or not: a wall put back where
+ * it was last seen is news too.
+ */
+export function hear(account: Account, report: Known, now: number, lit?: Uint8Array) {
   for (let i = 0; i < account.known.length; i++)
-    if (account.known[i] !== report[i]) {
+    if (account.known[i] !== report[i] || (lit?.[i] && report[i] !== UNKNOWN)) {
       account.known[i] = report[i]!;
       account.seen[i] = now;
     }

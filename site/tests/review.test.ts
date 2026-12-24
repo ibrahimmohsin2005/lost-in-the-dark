@@ -426,3 +426,54 @@ describe('leaving a shared spot', () => {
     dungeon.dispose();
   });
 });
+
+describe('a wall put back where it was last seen (R22)', () => {
+  it('shows again when an explorer looks at it, though its report has not changed', () => {
+    const { dungeon } = makeDungeon();
+    const a = room();
+    a[at(12, 10)] = WALL;
+    dungeon.fog.setKnown(0, a);
+    dungeon.settle();
+    // Another sees it gone.
+    const other = room();
+    dungeon.fog.setKnown(1, other);
+    expect(dungeon.fog.known[at(12, 10)]).toBe(FLOOR);
+    const lit = new Uint8Array(COLS * ROWS);
+    lit[at(12, 10)] = 1;
+    dungeon.fog.setKnown(0, a, lit);
+    expect(dungeon.fog.known[at(12, 10)]).toBe(WALL);
+    dungeon.dispose();
+  });
+});
+
+describe('a hand-set cell known only to a hidden explorer', () => {
+  it('is remembered', () => {
+    const { dungeon } = makeDungeon();
+    const a = room();
+    dungeon.fog.setKnown(1, a);
+    dungeon.fog.setView([1, 0, 0, 0]);
+    dungeon.walls.setCell(12, 10, true, 'instant');
+    dungeon.fog.setView([1, 1, 1, 1]);
+    expect(dungeon.fog.known[at(12, 10)]).toBe(WALL);
+    dungeon.dispose();
+  });
+});
+
+describe('a wall closing on where a figure was drawn', () => {
+  it('slides it out without a leap, and never into the wall', () => {
+    // Open floor that narrows to the middle lane beyond x = 2.
+    const onFloor = (x: number, z: number) => z > -0.5 && z < (x < 2 ? 1.6 : 0.5);
+    const spot = { x: 1.95, z: 0 };
+    let drawn = [{ x: 1.95, z: 1.3 }];
+    let worst = 0;
+    for (let frame = 0; frame < 60; frame++) {
+      const offsets = [{ x: drawn[0]!.x - spot.x, z: drawn[0]!.z - spot.z }];
+      spot.x += 2 / 60;
+      const before = drawn[0]!;
+      drawn = spread([spot], onFloor, offsets, 1 / 60, [before]);
+      expect(onFloor(drawn[0]!.x, drawn[0]!.z)).toBe(true);
+      worst = Math.max(worst, Math.hypot(drawn[0]!.x - before.x, drawn[0]!.z - before.z));
+    }
+    expect(worst).toBeLessThan(0.25);
+  });
+});

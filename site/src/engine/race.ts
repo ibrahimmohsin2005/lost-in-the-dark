@@ -9,7 +9,7 @@
  * move, and again for every explorer on its way after every edit; the walk holds
  * every pixel the line enters, so no explorer is ever inside a wall.
  */
-import { startPx, type Maze } from './grid';
+import { COLS, startPx, type Maze } from './grid';
 import { WIDTH } from './pixels';
 import { bestMove, type Policy, type RobotId } from './policy';
 import {
@@ -51,6 +51,7 @@ export interface RobotState {
   heading: number; // radians from +x towards +y
   distance: number; // px
   area: number; // pixels known to be free
+  share: number; // 0 to 1 of the region to be explored that it knows
   moves: number;
   refused: number; // moves refused or turned back
   status: Status;
@@ -93,6 +94,7 @@ interface Runner {
   trapped: boolean;
   end: RaceEnd | null;
   area: number;
+  share: number;
 }
 
 function position({ explorer, segment }: Runner): Spot {
@@ -116,6 +118,9 @@ export class Race {
   private readonly runners: Runner[];
   private readonly startRegion: Int32Array; // as the maze was drawn
   private main = 0; // the region to be explored, by its number in world.regions()
+  private mainSize = 0; // its pixels
+  /** Told how long each decision took, its graph and its network together. */
+  onDecision?: (id: RobotId, ms: number) => void;
   private t = 0;
   private lastEdit = -Infinity;
   private edits = 0;
@@ -139,7 +144,7 @@ export class Race {
   private enter(id: RobotId, policy: Policy, start: Point): Runner {
     const runner: Runner = {
       id, policy, scores: new Float32Array(0), mode: 'decide', segment: null, rest: 0,
-      heading: Math.PI / 2, stuck: false, trapped: false, end: null, area: 0,
+      heading: Math.PI / 2, stuck: false, trapped: false, end: null, area: 0, share: 0,
       // The explorer chooses through here, so the scores it used can be reported.
       explorer: new Explorer(id, this.world, start, {
         scores: (g) => policy.scores(g),
@@ -150,6 +155,7 @@ export class Race {
       }),
     };
     runner.area = runner.explorer.belief.area();
+    this.measure(runner);
     return runner;
   }
 
@@ -171,6 +177,12 @@ export class Race {
     for (const label of wanted) {
       if (!this.main || size.get(label)! > size.get(this.main)!) this.main = label;
     }
+    this.mainSize = size.get(this.main) ?? 0;
+  }
+
+  private measure(runner: Runner): void {
+    const unseen = this.world.unseenIn(this.main, runner.explorer.belief);
+    runner.share = this.mainSize ? 1 - unseen / this.mainSize : 0;
   }
 
   private emit(event: RaceEvent): void {
@@ -179,6 +191,7 @@ export class Race {
 
   private sensed(runner: Runner): void {
     runner.area = runner.explorer.belief.area();
+    this.measure(runner);
     this.emit({ t: this.t, robot: runner.id, type: 'sense' });
   }
 
@@ -265,7 +278,9 @@ export class Race {
     if (this.explored(runner)) return this.end(runner, 'explored');
     const { explorer, id } = runner;
     const edits = this.edits;
+    const from = performance.now();
     const plan = await this.plan(runner);
+    this.onDecision?.(id, performance.now() - from);
     if (!plan) return this.end(runner, 'error');
     // The maze changed meanwhile: decide again with what it now knows.
     if (edits !== this.edits) return;
@@ -338,19 +353,37 @@ export class Race {
     if (kind === 'drop' && this.runners.some((runner) => tooClose(pixel(runner), c, r))) {
       return { ok: false, why: 'robot' };
     }
-    if (!this.world.edit(kind, c, r)) return { ok: false, why: 'nothing' };
+    if (!this.world.edit(kind, c, r)) {
+      if (!this.unseenByAll(c, r)) return { ok: false, why: 'nothing' };
+      // Saying that nothing changed would tell what lies where nobody has looked.
+      this.lastEdit = this.t;
+      return { ok: true };
+    }
     this.lastEdit = this.t;
     this.edits++;
     this.findMain();
     this.emit({ t: this.t, type: 'edit', kind, c, r });
     for (const runner of this.runners) {
-      if (runner.mode === 'done') continue;
+      if (runner.mode === 'done') {
+        this.measure(runner);
+        continue;
+      }
       runner.explorer.look(pixel(runner));
       this.sensed(runner);
       if (runner.mode === 'move') this.referee(runner);
       if (runner.mode === 'wait') runner.mode = 'decide';
     }
     return { ok: true };
+  }
+
+  /** Whether any cell of the block has been seen by nobody. */
+  private unseenByAll(c: number, r: number): boolean {
+    return [0, 1, COLS, COLS + 1].some((d) => this.runners.every((u) => u.explorer.belief.cells[r * COLS + c + d] === 0));
+  }
+
+  /** What happened since the last tick, for an edit made while none is running. */
+  drain(): RaceEvent[] {
+    return this.busy ? [] : this.events.splice(0);
   }
 
   /**
@@ -397,7 +430,7 @@ export class Race {
         : runner.trapped ? 'trapped' : runner.stuck ? 'stuck' : 'ok';
       return {
         id, ...position(runner), heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
-        distance: explorer.distance, area, moves: explorer.steps - explorer.refused,
+        distance: explorer.distance, area, share: runner.share, moves: explorer.steps - explorer.refused,
         refused: explorer.refused, status, end,
         known: explorer.belief.cells.slice(), sensing: explorer.belief.lit.slice(),
       };

@@ -143,12 +143,18 @@ export function createDungeon(options: DungeonOptions): Dungeon {
   const waited = { follow: 0, torch: 0 };
 
   const arrange = (dt: number) => {
-    const free = (x: number, z: number) => isFloor(walls.built, Math.floor(x + COLS / 2), Math.floor(z + ROWS / 2));
+    // Floor in the stone that stands and in the latest that is known: never a wall about to rise.
+    const free = (x: number, z: number) => {
+      const c = Math.floor(x + COLS / 2);
+      const r = Math.floor(z + ROWS / 2);
+      return isFloor(walls.built, c, r) && isFloor(fog.known, c, r);
+    };
     const drawn = spread(
       robots.map((r) => r.spot),
       free,
       robots.map((r) => r.offset),
       dt,
+      Number.isFinite(dt) ? robots.map((r) => r.object.position) : [],
     );
     robots.forEach((r, i) => {
       r.offset.x = drawn[i]!.x - r.spot.x;

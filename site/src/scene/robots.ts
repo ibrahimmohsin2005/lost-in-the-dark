@@ -61,21 +61,31 @@ const PLACES = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 export const share = (at: Spot, others: readonly Spot[]) =>
   1 / (1 + 0.75 * others.reduce((n, o) => n + Math.max(0, 1 - Math.hypot(o.x - at.x, o.z - at.z) / 2.6), 0));
 
+/** Cells a second a figure may be drawn moving: twice the fastest walk. */
+const GLIDE = 10;
+
 /**
  * Where each explorer is drawn: those sharing a spot step apart, onto floor only.
  * `offsets` is where each was drawn last, relative to its spot, and `dt` the time
  * since. Pairs keep the sides they are on and swing round gradually, so two never
  * pass through each other as their ways part.
  */
-export function spread<T extends Spot>(spots: readonly T[], isFree: (x: number, z: number) => boolean, offsets: readonly Spot[] = [], dt = Infinity): Spot[] {
+export function spread<T extends Spot>(spots: readonly T[], isFree: (x: number, z: number) => boolean, offsets: readonly Spot[] = [], dt = Infinity, shown: readonly Spot[] = []): Spot[] {
   const home = Math.exp(-6 * dt);
   /** The spot itself and the way there from it must be floor. */
   const allowed = (i: number, x: number, z: number) => Math.hypot(x - spots[i]!.x, z - spots[i]!.z) <= REACH && isFree(x, z) && isFree((x + spots[i]!.x) / 2, (z + spots[i]!.z) / 2);
-  const drawn = spots.map((s, i) => {
-    const x = s.x + (offsets[i]?.x ?? 0) * home;
-    const z = s.z + (offsets[i]?.z ?? 0) * home;
-    return allowed(i, x, z) ? { x, z } : { x: s.x, z: s.z };
-  });
+  /** As much of an offset as stays on floor all the way out from the spot. */
+  const fit = (i: number, dx: number, dz: number) => {
+    const s = spots[i]!;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.1);
+    let best = 0;
+    for (let n = 1; n <= steps; n++) {
+      if (!allowed(i, s.x + (dx * n) / steps, s.z + (dz * n) / steps)) break;
+      best = n / steps;
+    }
+    return { x: s.x + dx * best, z: s.z + dz * best };
+  };
+  const drawn = spots.map((_, i) => fit(i, (offsets[i]?.x ?? 0) * home, (offsets[i]?.z ?? 0) * home));
   // Those drawn on one point start two by two, or they would only ever part in a line.
   const stacked = drawn.map((p, i) => drawn.some((o, j) => j !== i && Math.hypot(o.x - p.x, o.z - p.z) < 0.05));
   drawn.forEach((p, i) => {
@@ -119,6 +129,20 @@ export function spread<T extends Spot>(spots: readonly T[], isFree: (x: number, 
         if (!moved) push(j, hx + mx - b.x, hz + mz - b.z);
         if (!other) push(i, mx - hx - a.x, mz - hz - a.z);
       }
+  // Crowding and walls decide where each should be; from where it was last drawn
+  // it goes there no faster than it can glide, round a corner one side at a time.
+  drawn.forEach((p, i) => {
+    const was = shown[i];
+    if (!was) return;
+    const dx = p.x - was.x;
+    const dz = p.z - was.z;
+    const k = (GLIDE * dt) / Math.hypot(dx, dz);
+    if (k >= 1) return;
+    const ways = [[dx, dz], [dx, 0], [0, dz]] as const;
+    const way = ways.find(([x, z]) => (x || z) && isFree(was.x + x * k, was.z + z * k));
+    // Where every way would cross a wall it steps straight there instead.
+    if (way) Object.assign(p, { x: was.x + way[0] * k, z: was.z + way[1] * k });
+  });
   return drawn;
 }
 
@@ -138,6 +162,8 @@ export interface RobotView {
   setState(state: RobotState): void;
   /** Dims its ring and flame when others stand close, so they do not burn out to white. */
   crowd(share: number): void;
+  /** 0 leaves its flame and ring out, 1 is lit. */
+  setLit(amount: number): void;
   /** A brief flare of its ring, as its sensor turns. */
   sweep(): void;
   /** Holds one moment of the walk, for still pictures. */
@@ -244,7 +270,8 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
   let clock = 0;
   let flare = 0;
   let dim = 1;
-  const glow = () => ((circle.material as THREE.ShaderMaterial).uniforms.uGain!.value = (1 + flare * 0.8) * (0.4 + 0.6 * dim));
+  let lit = 1;
+  const glow = () => ((circle.material as THREE.ShaderMaterial).uniforms.uGain!.value = lit * (1 + flare * 0.8) * (0.4 + 0.6 * dim));
   let last: Spot | undefined;
 
   const settle = () => {
@@ -300,6 +327,10 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       dim = next;
       glow();
     },
+    setLit(amount) {
+      lit = amount;
+      glow();
+    },
     sweep() {
       flare = 1;
     },
@@ -311,7 +342,7 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       animate();
     },
     fire(time) {
-      if (state !== 'stuck' && state !== 'trapped') return { colour: own, size: 0.3 * ember, power: 1.25 * ember * dim };
+      if (state !== 'stuck' && state !== 'trapped') return { colour: own, size: 0.3 * ember * lit, power: 1.25 * ember * dim * lit };
       // A guttering flame: uneven, and now and then nearly out.
       const k = state === 'trapped' ? 0.85 + 0.15 * Math.sin(time * 4) : Math.sin(time * 31) + Math.sin(time * 17.3) + Math.sin(time * 5.7) > -0.9 ? 1 : 0.35;
       return { colour: new THREE.Color(RED), size: 0.36 * (0.55 + 0.45 * k) * ember, power: 1.25 * (0.4 + 0.6 * k) * ember * dim };

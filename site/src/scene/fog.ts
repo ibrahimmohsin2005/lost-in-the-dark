@@ -16,8 +16,11 @@ export type Slot = 0 | 1 | 2 | 3;
 export interface Fog {
   /** Mist lying over what nobody has seen. */
   object: THREE.Group;
-  /** What one explorer knows; the scene reads nothing else about the maze. */
-  setKnown(robot: Slot, known: Uint8Array): void;
+  /**
+   * What one explorer knows, and the cells it is looking at now; the scene reads
+   * nothing else about the maze.
+   */
+  setKnown(robot: Slot, known: Uint8Array, lit?: Uint8Array): void;
   /** A cell seen to change by hand. Ignored where nothing is known yet. */
   observe(c: number, r: number, wall: boolean): void;
   /** Whose knowledge is shown. */
@@ -144,13 +147,14 @@ export function createFog(): Fog {
     get version() {
       return version;
     },
-    setKnown(robot, next) {
-      hear(all[robot]!, next, ++now);
+    setKnown(robot, next, lit) {
+      hear(all[robot]!, next, ++now, lit);
       join();
     },
     observe(c, r, wall) {
       const i = r * COLS + c;
-      if (!inside(c, r) || known[i] === UNKNOWN) return;
+      // Known to anyone, shown just now or not.
+      if (!inside(c, r) || all.every((a) => a.known[i] === UNKNOWN)) return;
       hand.known[i] = wall ? WALL : FLOOR;
       hand.seen[i] = ++now;
       join();

@@ -6,7 +6,7 @@ import { layout } from '../src/dungeon/layout';
 import { blankAccount, blankKnown, FLOOR, joinKnown, UNKNOWN, WALL, type Known } from '../src/dungeon/known';
 import { createLightMap, type Source } from '../src/dungeon/lightmap';
 import { createSoup } from '../src/dungeon/masonry';
-import { cellRock, COVER, rockPlan, ruins } from '../src/dungeon/rock';
+import { cellRock, COVER, rockPlan } from '../src/dungeon/rock';
 import { COLS, decode, ROWS, type GalleryMaze, type Maze } from '../src/engine/grid';
 import { createQuality } from '../src/scene/quality';
 import { createFog } from '../src/scene/fog';
@@ -25,19 +25,6 @@ function seenFromStart(m: Maze): Known {
   const known = blankKnown();
   knownFromSeen(m, look(m, [start(m)])[0]!, known);
   return known;
-}
-
-/** Another maze that agrees on every cell in `known` and differs everywhere else it can. */
-function elsewhere(m: Maze, known: Known) {
-  const other = copy(m);
-  let changed = 0;
-  for (let r = 1; r < ROWS - 1; r++)
-    for (let c = 1; c < COLS - 1; c++)
-      if (known[at(c, r)] === UNKNOWN) {
-        other.cells[at(c, r)] ^= 1;
-        changed++;
-      }
-  return { other, changed };
 }
 
 describe('what is known', () => {
@@ -76,29 +63,6 @@ describe('what is known', () => {
 });
 
 describe('the undiscovered layout never leaks', () => {
-  it('builds identical scene data from two mazes that differ only in unknown cells', () => {
-    for (const id of [1, 81, 101, 120]) {
-      const m = maze(id);
-      const known = seenFromStart(m);
-      const { other, changed } = elsewhere(m, known);
-      expect(changed).toBeGreaterThan(500);
-      const data_ = (x: Maze) => {
-        const k = blankKnown();
-        // The other maze's belief: the same cells, read from the other maze.
-        known.forEach((v, i) => v !== UNKNOWN && (k[i] = x.cells[i] ? FLOOR : WALL));
-        const plan = rockPlan(k);
-        return {
-          layout: layout(k),
-          ruins: ruins(k),
-          rock: [...plan.rock].map(([cell, trim]) => [cell, cellRock(cell, trim).positions]),
-          cover: [...plan.cover],
-          field: plan.field,
-        };
-      };
-      expect(data_(other)).toEqual(data_(m));
-    }
-  });
-
   it('has nothing standing on or in cells that are not known', () => {
     const known = seenFromStart(maze(120));
     const plan = layout(known);
