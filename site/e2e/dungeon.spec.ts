@@ -65,11 +65,12 @@ test('the scripted walk reveals ground, adds a wall and takes one away', async (
   const built = await page.evaluate(([c, r]) => window.dungeon.walls.built[r * 40 + c], added);
   if (`${added}` !== `${removed}`) expect(built).toBe(2);
   // The removed wall is gone from what stands, whoever else remembers it.
-  const gone = await page.evaluate(
+  // An explorer may take a second or two to come in sight of it.
+  const gone = () => page.evaluate(
     ([c, r]) => ({ built: window.dungeon.walls.built[r * 40 + c], faces: window.dungeon.walls.plan.faces.filter((f: any) => f.cell === r * 40 + c).length }),
     removed,
   );
-  expect(gone).toEqual({ built: 1, faces: 0 });
+  await expect.poll(gone, { timeout: 15_000 }).toEqual({ built: 1, faces: 0 });
   expect((await page.evaluate(() => window.info())).calls).toBeLessThan(150);
   expect(errors).toEqual([]);
 });

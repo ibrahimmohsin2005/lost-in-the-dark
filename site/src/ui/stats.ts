@@ -132,7 +132,7 @@ export function createStats(runners: readonly Runner[], timings: Timings, edits:
   const notes = [
     '★ best in its row.',
     'Complete means less than about one square is still unseen.',
-    ...(fell ? ['A line falls where a change to the walls made the maze to explore bigger.'] : []),
+    ...(fell ? ['A line falls where a change to the walls changed how much there is to explore.'] : []),
     ONE_RACE,
     used,
   ];

@@ -93,6 +93,7 @@
 .runner h3 {
   margin: 0;
   font: 900 clamp(22px, 1.6vw, 30px) var(--head);
+  white-space: nowrap;
 }
 .runner .share {
   grid-row: span 2;
@@ -100,8 +101,9 @@
   font: 900 clamp(34px, 2.7vw, 50px) var(--head);
   font-variant-numeric: tabular-nums;
 }
-.runner .share.complete {
-  font-size: clamp(22px, 1.6vw, 30px);
+/* A word is wider than a percentage: smaller, so the longest name keeps its line. */
+.runner .share.done {
+  font-size: clamp(26px, 1.9vw, 37px);
 }
 .runner .of {
   font-size: clamp(16px, 1vw, 19px);

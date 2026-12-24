@@ -62,11 +62,14 @@ test('a race on the first map runs to its result, and can be run again', async (
   for (const r of last.robots) {
     const row = ranking(page).locator(`li[data-robot="${r.id}"]`);
     await expect(row).toContainText(r.end === 'explored' ? 'Complete' : `${Math.floor(r.share * 100 + 1e-6)}% explored`);
-    if (r.end === 'explored') await expect(runner(page, r.id).locator('.share')).toHaveText('Complete');
+    if (r.end === 'explored') await expect(runner(page, r.id).locator('.share')).toHaveText('Done');
     // The word fits its card.
     expect(await runner(page, r.id).evaluate((card) => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(0);
     await expect(row).toContainText(`${Math.round(r.distance / 16)} squares walked`);
   }
+  // ... and pushes no name onto a second line: the cards stay one height.
+  const heights = await Promise.all(last.robots.map((r: any) => runner(page, r.id).evaluate((card) => (card as HTMLElement).offsetHeight)));
+  expect(new Set(heights).size).toBe(1);
   expect(await ranking(page).locator('li').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.robot))).toEqual(last.ranking);
 
   await button(page, 'Race again').click();

@@ -129,8 +129,9 @@ export function createHud(name: string, actions: HudActions) {
     runner(r: Runner) {
       const c = cards.get(r.id)!;
       const { words, alarm } = doing(ROBOT_NAMES[r.id], r.status, r.end, r.waiting);
-      c.share.textContent = r.end === 'explored' ? 'Complete' : percent(r.share);
-      c.share.classList.toggle('complete', r.end === 'explored'); // a word, not a number
+      // Short enough to stand where the percentage was, beside the longest name.
+      c.share.textContent = r.end === 'explored' ? 'Done' : percent(r.share);
+      c.share.classList.toggle('done', r.end === 'explored');
       c.of.textContent = r.end === 'explored' ? 'the maze explored' : 'of the maze explored';
       c.fill.style.width = percent(r.share);
       c.walked.textContent = `Walked ${squares(r.distance)}`;
