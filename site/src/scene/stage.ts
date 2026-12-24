@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGlow } from './glow';
-import { BACKGROUND, createTableMaterial, REFLECTION_LAYER, uniforms } from './materials';
+import { BACKGROUND, createTableMaterial, MIST_LAYER, REFLECTION_LAYER, uniforms } from './materials';
 import type { Tier } from './quality';
 
 export interface Stage {
@@ -25,6 +25,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 1, 600);
   camera.layers.enable(REFLECTION_LAYER);
+  camera.layers.enable(MIST_LAYER);
 
   const table = new THREE.Mesh(new THREE.PlaneGeometry(300, 300).rotateX(-Math.PI / 2), createTableMaterial());
   scene.add(table);
@@ -111,6 +112,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       table.material.uniforms.uReflect!.value = reflect ? 0.3 : 0;
       if (reflect) camera.layers.enable(REFLECTION_LAYER);
       else camera.layers.disable(REFLECTION_LAYER);
+      if (tier < 2) camera.layers.enable(MIST_LAYER); // the dust tier
+      else camera.layers.disable(MIST_LAYER);
       uniforms.uGlow.value = tier >= 3 ? 0 : 1;
       resize(); // the pixel ratio may have changed
     },

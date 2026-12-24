@@ -21,7 +21,8 @@ app.replaceChildren(canvas);
 let stage: Stage | undefined;
 try {
   stage = createStage(canvas);
-} catch {
+} catch (error) {
+  console.error(error);
   app.replaceChildren(createNotice("This browser can't show 3D"));
 }
 
@@ -57,7 +58,7 @@ async function start(stage: Stage) {
 
   const at = number('at');
   if (at !== undefined) return walls.seek(at);
-  const test = startLook({ stage, walls, maze, params, quality, host: app as HTMLElement });
+  const test = startLook({ stage, walls, maze, params, host: app as HTMLElement });
   if (number('t') !== undefined) {
     // A held moment, for screenshots: no rise.
     walls.seek(Infinity);

@@ -33,6 +33,31 @@ describe('createRobots', () => {
     expect(uniforms.uRobotPos.value[0]!.z).toBe(0);
   });
 
+  it('keeps the name tags apart, even after a robot is disposed of twice', () => {
+    const robots = createRobots(['ariadne', 'large', 'large']); // two alike, so their tags collide
+    const scene = new THREE.Scene();
+    for (const robot of robots) {
+      scene.add(robot.object);
+      robot.setPose(320, 240, 0);
+    }
+    const camera = new THREE.PerspectiveCamera(26, 16 / 9, 1, 600);
+    camera.position.set(0, 30, 30);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const renderer = { domElement: { clientHeight: 1080 } };
+    robots[0]!.dispose();
+    robots[0]!.dispose();
+    scene.updateMatrixWorld();
+    const lifts = robots.slice(1).map((robot) => {
+      const tag = robot.object.children.find((o) => o instanceof THREE.Sprite) as THREE.Sprite;
+      tag.onBeforeRender(renderer as never, scene, camera, null as never, null as never, null as never);
+      return -tag.center.y;
+    });
+    expect(lifts[0]).toBeCloseTo(0);
+    expect(lifts[1]).toBeGreaterThan(0.5);
+    robots.forEach((r) => r.dispose());
+  });
+
   it('turns red only when stuck or trapped', () => {
     const [robot] = createRobots(['large']);
     for (const state of ['stuck', 'trapped'] as const) {

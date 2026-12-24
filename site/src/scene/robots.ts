@@ -336,7 +336,7 @@ function createTag(name: string, colour: string, others: Tag[]): THREE.Sprite {
   sprite.center.set(0.5, 0);
   sprite.renderOrder = 10;
   const tag: Tag = { sprite, width, lift: 0 };
-  const index = others.push(tag) - 1;
+  others.push(tag);
   sprite.userData.say = (alarm: string) => {
     paint(alarm);
     tag.width = width;
@@ -358,7 +358,7 @@ function createTag(name: string, colour: string, others: Tag[]): THREE.Sprite {
       return { x: (at.x * view * (camera as THREE.PerspectiveCamera).aspect) / 2, y: (at.y * view) / 2 };
     };
     const here = screen(sprite);
-    const taken = others.slice(0, index).filter((o) => o.sprite.parent?.parent).map((o) => {
+    const taken = others.slice(0, others.indexOf(tag)).filter((o) => o.sprite.parent?.parent).map((o) => {
       const p = screen(o.sprite);
       return { x: p.x, y: p.y + o.lift * HEIGHT * px, width: o.width };
     });
@@ -368,7 +368,10 @@ function createTag(name: string, colour: string, others: Tag[]): THREE.Sprite {
     tag.lift = (y - here.y) / (HEIGHT * px);
     sprite.center.y = -tag.lift;
   };
-  sprite.userData.forget = () => others.splice(others.indexOf(tag), 1);
+  sprite.userData.forget = () => {
+    const i = others.indexOf(tag);
+    if (i >= 0) others.splice(i, 1);
+  };
   return sprite;
 }
 
@@ -446,6 +449,7 @@ function createRobot(id: RobotId, slot: number, tags: Tag[]): RobotView {
   let state: RobotState = 'ok';
   let clock = 0;
   let age = Infinity; // ms since the sweep began
+  let gone = false;
   const light = uniforms.uRobotColor.value[slot]!;
   const where = uniforms.uRobotPos.value[slot]!;
   const sweep = uniforms.uSweep.value[slot]!;
@@ -497,6 +501,8 @@ function createRobot(id: RobotId, slot: number, tags: Tag[]): RobotView {
       } else sweep.set(SWEEP_REACH * (1 - (1 - v) ** 1.6), Math.min(1, (1 - v) * 1.8));
     },
     dispose() {
+      if (gone) return; // the light slot may be another robot's by now
+      gone = true;
       object.removeFromParent();
       object.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose();
