@@ -17,7 +17,8 @@ export default defineConfig({
         test: {
           name: 'engine',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/timing.test.ts'],
+          // The crossing races have their own config: npm run test:crossings.
+          exclude: ['tests/timing.test.ts', 'tests/crossings/**'],
           sequence: { groupOrder: 0 },
         },
       },

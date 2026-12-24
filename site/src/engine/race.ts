@@ -1,0 +1,381 @@
+/**
+ * The live race and its referee: every explorer in one maze the audience can
+ * change while they move. No DOM, and every state and event is plain data, so it
+ * can run in a worker.
+ *
+ * Positions are continuous maze pixels: a pixel's centre is at (x + 0.5,
+ * y + 0.5), and an explorer walks the straight line between two centres. The
+ * referee checks the pixel walk of that line against the real maze before every
+ * move, and again for every explorer on its way after every edit; the walk holds
+ * every pixel the line enters, so no explorer is ever inside a wall.
+ */
+import { startPx, type Maze } from './grid';
+import { WIDTH } from './pixels';
+import { bestMove, type Policy, type RobotId } from './policy';
+import {
+  EXPLORED_LEFT, Explorer, inEditRange, tooClose, waitingEnd, World,
+  type EditKind, type EndReason, type Point,
+} from './world';
+
+export const SPEED = 20; // px a second at 1x
+export const MOVE_LIMIT = 128; // moves and refused moves
+export const EDIT_COOLDOWN = 2000; // ms of race time
+const MAX_TICK = 100; // ms: a later or longer tick does not make anyone jump
+const REFUSAL_REST = 10; // px of travel an explorer stands for after a refusal
+const ORDER: readonly RobotId[] = ['ariadne', 'large', 'hdplanner', 'ours'];
+const EPSILON = 1e-9;
+
+export type Status = 'ok' | 'stuck' | 'trapped' | 'done';
+export type EditResult = { ok: true } | { ok: false; why: 'robot' | 'border' | 'cooldown' | 'nothing' | 'over' };
+
+interface Spot { x: number; y: number }
+
+export type RaceEvent = { t: number; robot?: RobotId } & (
+  | { type: 'decide'; x: number; y: number; target: Spot; moves: (Spot & { score: number })[] }
+  | { type: 'arrive'; x: number; y: number; bounced: boolean }
+  | { type: 'sense' | 'stuck' | 'freed' }
+  | { type: 'refused'; target: Spot }
+  | { type: 'bounce'; x: number; y: number }
+  | { type: 'trapped'; reason: 'trapped' | 'stopped' | 'walled in' }
+  | { type: 'done'; reason: EndReason }
+  | { type: 'edit'; kind: EditKind; c: number; r: number }
+);
+
+export interface RobotState {
+  id: RobotId;
+  x: number;
+  y: number;
+  heading: number; // radians from +x towards +y
+  distance: number; // px
+  area: number; // pixels known to be free
+  moves: number;
+  refused: number; // moves refused or turned back
+  status: Status;
+  end: EndReason | null;
+  known: Uint8Array; // its own belief per cell: 0 unknown, 1 floor, 2 wall
+  sensing: Uint8Array; // 1 for the cells its latest look reached
+}
+
+export interface RaceState {
+  t: number; // ms
+  done: boolean;
+  robots: RobotState[];
+  /** Explored first, by shortest distance; then everyone else by area explored. */
+  ranking: RobotId[];
+}
+
+interface Segment {
+  from: Point;
+  to: Point;
+  length: number;
+  at: number; // px from `from`
+  back: boolean; // on its way back to `from`
+  held: boolean; // walled in on both sides
+}
+
+interface Runner {
+  id: RobotId;
+  explorer: Explorer;
+  policy: Policy;
+  /** The latest scores, one per move of the latest graph. */
+  scores: Float32Array;
+  mode: 'decide' | 'move' | 'rest' | 'wait' | 'done';
+  segment: Segment | null;
+  rest: number; // px of travel still to stand
+  heading: number;
+  stuck: boolean;
+  trapped: boolean;
+  end: EndReason | null;
+  area: number;
+}
+
+function position({ explorer, segment }: Runner): Spot {
+  if (!segment) return { x: explorer.pos[0] + 0.5, y: explorer.pos[1] + 0.5 };
+  const { from, to, at, length } = segment;
+  const f = at / length;
+  return { x: from[0] + 0.5 + f * (to[0] - from[0]), y: from[1] + 0.5 + f * (to[1] - from[1]) };
+}
+
+/** The pixel it is in. */
+function pixel(runner: Runner): Point {
+  const { x, y } = position(runner);
+  return [Math.floor(x), Math.floor(y)];
+}
+
+const centre = ([x, y]: Point): Spot => ({ x: x + 0.5, y: y + 0.5 });
+
+export class Race {
+  speed: number;
+  private readonly world: World;
+  private readonly runners: Runner[];
+  private readonly startRegion: Int32Array; // as the maze was drawn
+  private main = 0; // the region to be explored, by its number in world.regions()
+  private t = 0;
+  private lastEdit = -Infinity;
+  private edits = 0;
+  private closed = false;
+  private busy = false;
+  private events: RaceEvent[] = [];
+
+  constructor(maze: Maze, policies: Partial<Record<RobotId, Policy>>, { speed = 1 } = {}) {
+    this.speed = speed;
+    this.world = new World(maze);
+    const start = startPx(maze);
+    const regions = this.world.regions();
+    const own = regions[start[1] * WIDTH + start[0]];
+    this.startRegion = regions.map((label) => (label === own ? 1 : 0));
+    this.findMain();
+    this.runners = ORDER.filter((id) => policies[id]).map((id) => this.enter(id, policies[id]!, start));
+  }
+
+  private enter(id: RobotId, policy: Policy, start: Point): Runner {
+    const runner: Runner = {
+      id, policy, scores: new Float32Array(0), mode: 'decide', segment: null, rest: 0,
+      heading: Math.PI / 2, stuck: false, trapped: false, end: null, area: 0,
+      // The explorer chooses through here, so the scores it used can be reported.
+      explorer: new Explorer(id, this.world, start, {
+        scores: (g) => policy.scores(g),
+        choose: async (g) => {
+          runner.scores = await policy.scores(g);
+          return bestMove(g.neighbours, runner.scores);
+        },
+      }),
+    };
+    runner.area = runner.explorer.belief.area();
+    return runner;
+  }
+
+  /**
+   * The largest free region that holds any of what could be reached at the start.
+   * Sealing an explorer in a small pocket therefore does not count as exploring.
+   */
+  private findMain(): void {
+    const regions = this.world.regions();
+    const size = new Map<number, number>();
+    const wanted = new Set<number>();
+    for (let i = 0; i < regions.length; i++) {
+      const label = regions[i]!;
+      if (!label) continue;
+      size.set(label, (size.get(label) ?? 0) + 1);
+      if (this.startRegion[i]) wanted.add(label);
+    }
+    this.main = 0;
+    for (const label of wanted) {
+      if (!this.main || size.get(label)! > size.get(this.main)!) this.main = label;
+    }
+  }
+
+  private emit(event: RaceEvent): void {
+    this.events.push(event);
+  }
+
+  private sensed(runner: Runner): void {
+    runner.area = runner.explorer.belief.area();
+    this.emit({ t: this.t, robot: runner.id, type: 'sense' });
+  }
+
+  /**
+   * Move the race on by `dtMs` of real time (at most 100 ms of it) and return
+   * what happened. Decisions take no race time, however long the models take. A
+   * call made while another is still deciding does nothing.
+   */
+  async tick(dtMs: number): Promise<RaceEvent[]> {
+    if (this.busy) return [];
+    this.busy = true;
+    try {
+      await this.advance(Math.min(Math.max(dtMs, 0), MAX_TICK));
+    } finally {
+      this.busy = false;
+    }
+    return this.events.splice(0);
+  }
+
+  private async advance(ms: number): Promise<void> {
+    const msPerPx = 1000 / (SPEED * this.speed);
+    let budget = ms / msPerPx; // px of travel
+    for (;;) {
+      for (const runner of this.runners) if (runner.mode === 'decide') await this.decide(runner);
+      // An edit made while one was deciding may have woken another.
+      if (this.runners.some((r) => r.mode === 'decide')) continue;
+      if (budget <= EPSILON) return;
+
+      let step = budget;
+      for (const r of this.runners) {
+        if (r.mode === 'rest') step = Math.min(step, r.rest);
+        const s = r.segment;
+        if (r.mode === 'move' && s && !s.held) step = Math.min(step, s.back ? s.at : s.length - s.at);
+      }
+      this.t += step * msPerPx;
+      budget -= step;
+      for (const r of this.runners) this.travel(r, step);
+    }
+  }
+
+  private travel(runner: Runner, step: number): void {
+    if (runner.mode === 'rest') {
+      runner.rest -= step;
+      if (runner.rest <= EPSILON) runner.mode = 'decide';
+      return;
+    }
+    const s = runner.segment;
+    if (runner.mode !== 'move' || !s || s.held) return;
+    const before = s.at;
+    s.at = s.back ? Math.max(0, s.at - step) : Math.min(s.length, s.at + step);
+    runner.explorer.distance += Math.abs(s.at - before);
+    if (s.back ? s.at > EPSILON : s.length - s.at > EPSILON) return;
+
+    runner.segment = null;
+    if (s.back) runner.explorer.refuse(s.to);
+    else runner.explorer.arrive(s.to);
+    if (s.back) runner.explorer.look();
+    this.emit({ t: this.t, robot: runner.id, type: 'arrive', ...centre(runner.explorer.pos), bounced: s.back });
+    this.sensed(runner);
+    runner.mode = 'decide';
+    this.judge(runner);
+  }
+
+  /** After a move or a refusal: stuck, finished exploring or out of moves? */
+  private judge(runner: Runner): void {
+    const stuck = runner.explorer.stuck();
+    if (stuck && !runner.stuck) this.emit({ t: this.t, robot: runner.id, type: 'stuck' });
+    runner.stuck = stuck;
+    if (this.explored(runner)) this.end(runner, 'explored');
+    else if (runner.explorer.steps >= MOVE_LIMIT) this.end(runner, stuck ? 'stuck' : 'limit');
+  }
+
+  private explored(runner: Runner): boolean {
+    return this.world.unseenIn(this.main, runner.explorer.belief) <= EXPLORED_LEFT;
+  }
+
+  private end(runner: Runner, reason: EndReason): void {
+    runner.mode = 'done';
+    runner.end = reason;
+    this.emit({ t: this.t, robot: runner.id, type: 'done', reason });
+  }
+
+  private async decide(runner: Runner): Promise<void> {
+    if (this.explored(runner)) return this.end(runner, 'explored');
+    const { explorer, id } = runner;
+    const edits = this.edits;
+    const plan = await explorer.plan();
+    // The maze changed meanwhile: decide again with what it now knows.
+    if (edits !== this.edits) return;
+
+    if (plan.waiting) {
+      const end = waitingEnd(plan.waiting, !this.closed);
+      if (end) return this.end(runner, end);
+      runner.mode = 'wait';
+      if (!runner.trapped) this.emit({ t: this.t, robot: id, type: 'trapped', reason: plan.waiting });
+      runner.trapped = true;
+      return;
+    }
+    this.free(runner);
+
+    const { graph } = plan;
+    const target = plan.target!;
+    const [x, y] = explorer.pos;
+    runner.heading = Math.atan2(target[1] - y, target[0] - x);
+    this.emit({
+      t: this.t, robot: id, type: 'decide', ...centre(explorer.pos), target: centre(target),
+      moves: graph.neighbours.map((node, i) => ({
+        ...centre([graph.nodes[2 * node]!, graph.nodes[2 * node + 1]!]), score: runner.scores[i]!,
+      })),
+    });
+    if (!this.world.segmentClear(explorer.pos, target)) {
+      explorer.refuse(target);
+      this.emit({ t: this.t, robot: id, type: 'refused', target: centre(target) });
+      runner.mode = 'rest';
+      runner.rest = REFUSAL_REST;
+      this.judge(runner);
+      return;
+    }
+    runner.mode = 'move';
+    runner.segment = {
+      from: explorer.pos, to: target, length: Math.hypot(target[0] - x, target[1] - y),
+      at: 0, back: false, held: false,
+    };
+  }
+
+  private free(runner: Runner): void {
+    if (runner.trapped) this.emit({ t: this.t, robot: runner.id, type: 'freed' });
+    runner.trapped = false;
+  }
+
+  /** Drop or smash the 2 x 2 cells with top-left cell (c, r). */
+  edit(kind: EditKind, c: number, r: number): EditResult {
+    if (this.closed) return { ok: false, why: 'over' };
+    if (!inEditRange(c, r)) return { ok: false, why: 'border' };
+    if (this.t - this.lastEdit < EDIT_COOLDOWN - 1e-6) return { ok: false, why: 'cooldown' };
+    if (kind === 'drop' && this.runners.some((runner) => tooClose(pixel(runner), c, r))) {
+      return { ok: false, why: 'robot' };
+    }
+    if (!this.world.edit(kind, c, r)) return { ok: false, why: 'nothing' };
+    this.lastEdit = this.t;
+    this.edits++;
+    this.findMain();
+    this.emit({ t: this.t, type: 'edit', kind, c, r });
+    for (const runner of this.runners) {
+      if (runner.mode === 'done') continue;
+      runner.explorer.look(pixel(runner));
+      this.sensed(runner);
+      if (runner.mode === 'move') this.referee(runner);
+      if (runner.mode === 'wait') runner.mode = 'decide';
+    }
+    return { ok: true };
+  }
+
+  /**
+   * After an edit, for an explorer between two points: go on if the rest of the
+   * way is clear, else turn round, and if both ways are blocked stand still.
+   */
+  private referee(runner: Runner): void {
+    const s = runner.segment!;
+    const [x, y] = pixel(runner);
+    const here = Math.abs(x - s.from[0]) + Math.abs(y - s.from[1]); // its place in the walk
+    const end = Math.abs(s.to[0] - s.from[0]) + Math.abs(s.to[1] - s.from[1]);
+    const clear = (back: boolean) =>
+      this.world.segmentClear(s.from, s.to, back ? 0 : here, back ? here : end);
+
+    if (clear(s.back)) {
+      s.held = false;
+      this.free(runner);
+    } else if (clear(!s.back)) {
+      s.back = !s.back;
+      s.held = false;
+      runner.heading += Math.PI;
+      this.free(runner);
+      this.emit({ t: this.t, robot: runner.id, type: 'bounce', ...position(runner) });
+    } else {
+      s.held = true;
+      if (!runner.trapped) this.emit({ t: this.t, robot: runner.id, type: 'trapped', reason: 'walled in' });
+      runner.trapped = true;
+    }
+  }
+
+  /** No more edits: whoever is waiting for one, now or later, ends. */
+  finish(): void {
+    this.closed = true;
+    for (const runner of this.runners) {
+      if (runner.mode === 'wait') runner.mode = 'decide';
+      if (runner.mode === 'move' && runner.segment!.held) this.end(runner, 'trapped');
+    }
+  }
+
+  snapshot(): RaceState {
+    const robots = this.runners.map((runner): RobotState => {
+      const { id, explorer, heading, area, end } = runner;
+      const status: Status = runner.mode === 'done' ? 'done'
+        : runner.trapped ? 'trapped' : runner.stuck ? 'stuck' : 'ok';
+      return {
+        id, ...position(runner), heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
+        distance: explorer.distance, area, moves: explorer.steps - explorer.refused,
+        refused: explorer.refused, status, end,
+        known: explorer.belief.cells.slice(), sensing: explorer.belief.lit.slice(),
+      };
+    });
+    const explored = (r: RobotState) => r.end === 'explored';
+    const ranking = [...robots].sort((a, b) =>
+      Number(explored(b)) - Number(explored(a)) || (explored(a) ? a.distance - b.distance : b.area - a.area));
+    return { t: this.t, done: robots.every((r) => r.status === 'done'), robots, ranking: ranking.map((r) => r.id) };
+  }
+}

@@ -10,7 +10,8 @@
     "prebuild": "npm run assets",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:crossings": "vitest run -c vitest.crossings.config.ts"
   },
   "dependencies": {
     "onnxruntime-web": "1.31.1",

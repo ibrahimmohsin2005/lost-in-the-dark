@@ -16,16 +16,41 @@ import type { Policy, RobotId } from './policy';
 const RAYS = 720;
 const MAX_WALL_PIXELS = 10;
 const BLOCK = 4; // frontiers are found on a map downsampled by this
-const EXPLORED_LEFT = 250; // explored: at most this many reachable pixels unseen
+export const EXPLORED_LEFT = 250; // explored: at most this many reachable pixels unseen
 const STUCK_WINDOW = 20;
 const STUCK_SPOTS = 2;
 const DROP_MARGIN = 14; // a block this close to the robot is not dropped
 /** On the uniform graph, a node's utility below this becomes 0. */
 const MIN_UTILITY: Record<Exclude<RobotId, 'hdplanner'>, number> = { ariadne: 3, large: 5, ours: 5 };
 
+/** What an explorer knows of one cell. */
+export const UNKNOWN_CELL = 0;
+export const FLOOR_CELL = 1;
+export const WALL_CELL = 2;
+
 export type Point = [x: number, y: number];
 export type EditKind = 'drop' | 'smash';
 export interface Edit { step: number; kind: EditKind; c: number; r: number }
+
+/** Whether a 2 x 2 block with top-left cell (c, r) stays off the outer border. */
+export const inEditRange = (c: number, r: number) =>
+  Number.isInteger(c) && Number.isInteger(r) && c >= 1 && c <= COLS - 3 && r >= 1 && r <= ROWS - 3;
+
+/** Whether a block with top-left cell (c, r) is too close to `pos` to be dropped. */
+export function tooClose([x, y]: Point, c: number, r: number): boolean {
+  const gap = (p: number, low: number) => Math.max(low - p, 0, p - (low + 2 * CELL - 1));
+  const dx = gap(x, c * CELL);
+  const dy = gap(y, r * CELL);
+  return dx * dx + dy * dy <= DROP_MARGIN ** 2;
+}
+
+/**
+ * The reason a waiting explorer's race ends now, if it does: only once no edit
+ * can still come to change what it sees.
+ */
+export function waitingEnd(waiting: 'trapped' | 'stopped' | null, editsRemain: boolean) {
+  return editsRemain ? null : waiting;
+}
 
 const inside = ([x, y]: Point) => x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT;
 
@@ -41,11 +66,12 @@ export class World {
 
   /**
    * Drop or smash the 2 x 2 cells with top-left cell (c, r). False, and nothing
-   * happens, if the block would reach the outer border or change no pixel.
+   * happens, if (c, r) are not whole cells, or the block would reach the outer
+   * border or change no pixel.
    */
   edit(kind: EditKind, c: number, r: number): boolean {
     if (kind !== 'drop' && kind !== 'smash') throw new Error(`unknown edit: ${kind}`);
-    if (!(c >= 1 && c <= COLS - 3 && r >= 1 && r <= ROWS - 3)) return false;
+    if (!inEditRange(c, r)) return false;
     const value = kind === 'drop' ? WALL_PX : FREE_PX;
     let changed = false;
     for (let y = r * CELL; y < (r + 2) * CELL; y++) {
@@ -76,15 +102,33 @@ export class World {
     return (this.half = half);
   }
 
-  /** Whether the walk from a to b stays on free pixels of the real maze. */
-  segmentClear(a: Point, b: Point): boolean {
-    return inside(a) && inside(b) && walkClear(this.pixels, WIDTH, a[0], a[1], b[0], b[1]);
+  /**
+   * Whether the walk from a to b stays on free pixels of the real maze. With
+   * `first` and `last`, only those pixels of the walk (0 is a) are looked at.
+   */
+  segmentClear(a: Point, b: Point, first?: number, last?: number): boolean {
+    if (!inside(a) || !inside(b)) return false;
+    if (first === undefined) return walkClear(this.pixels, WIDTH, a[0], a[1], b[0], b[1]);
+    const walk = lineOffsets(b[0] - a[0], b[1] - a[1]);
+    for (let i = first; i <= (last ?? walk.length / 2 - 1); i++) {
+      if (this.pixels[(a[1] + walk[2 * i + 1]!) * WIDTH + a[0] + walk[2 * i]!] !== FREE_PX) return false;
+    }
+    return true;
+  }
+
+  /** The 4-connected free regions as they are now: a number per pixel, 0 = wall. */
+  regions(): Int32Array {
+    return (this.labels ??= labelFree(this.pixels));
   }
 
   /** How many free pixels 4-connected to `pos` the belief does not know as free. */
   unseen(pos: Point, belief: Belief): number {
-    const labels = (this.labels ??= labelFree(this.pixels));
-    const label = labels[pos[1] * WIDTH + pos[0]]!;
+    return this.unseenIn(this.regions()[pos[1] * WIDTH + pos[0]]!, belief);
+  }
+
+  /** The same for a region by its number. */
+  unseenIn(label: number, belief: Belief): number {
+    const labels = this.regions();
     if (!label) return 0;
     let count = 0;
     for (let i = 0; i < labels.length; i++) {
@@ -162,6 +206,10 @@ export function frontierPoints(
 /** What one explorer has seen so far. */
 export class Belief {
   readonly grid = new Uint8Array(WIDTH * HEIGHT); // starts all UNKNOWN_PX
+  /** The same per cell (UNKNOWN_CELL, ...): each the latest thing seen or felt there. */
+  readonly cells = new Uint8Array(COLS * ROWS);
+  /** The cells the latest look reached. */
+  readonly lit = new Uint8Array(COLS * ROWS);
   private readonly words = new Uint32Array(this.grid.buffer); // BLOCK pixels each
   private readonly blockFree = new Uint8Array((WIDTH / BLOCK) * (HEIGHT / BLOCK));
   private readonly blockUnknown = new Uint8Array((WIDTH / BLOCK) * (HEIGHT / BLOCK));
@@ -179,6 +227,7 @@ export class Belief {
     const py = Math.floor(pos[1] / scale);
     const grid = this.grid;
     let changed = false;
+    this.lit.fill(0);
     for (const offsets of rays(Math.floor(this.sensorPx / scale))) {
       let walls = 0;
       // The ray's end pixel (the last pair) is never revealed.
@@ -190,6 +239,9 @@ export class Belief {
         if (value === WALL_PX) {
           if (++walls >= MAX_WALL_PIXELS) break;
         } else if (walls > 0) break;
+        const cell = Math.floor((y * scale) / CELL) * COLS + Math.floor((x * scale) / CELL);
+        this.lit[cell] = 1;
+        this.cells[cell] = value === WALL_PX ? WALL_CELL : FLOOR_CELL;
         for (let v = y * scale; v < (y + 1) * scale; v++) {
           for (let u = x * scale; u < (x + 1) * scale; u++) {
             const old = grid[v * WIDTH + u];
@@ -209,6 +261,8 @@ export class Belief {
       const at = (a[1] + walk[i + 1]!) * WIDTH + a[0] + walk[i]!;
       if (world.pixels[at] === WALL_PX) {
         this.grid[at] = WALL_PX;
+        const [x, y] = [a[0] + walk[i]!, a[1] + walk[i + 1]!];
+        this.cells[Math.floor(y / CELL) * COLS + Math.floor(x / CELL)] = WALL_CELL;
         return;
       }
     }
@@ -287,6 +341,7 @@ export class Explorer {
   private readonly buildGraph: () => Graph;
   private readonly visited = new Set<number>();
   private readonly spots: Point[]; // the start, then after every move and refused move
+  private planning = false;
 
   constructor(robotId: RobotId, readonly world: World, start: Point, private readonly policy: Policy) {
     this.pos = start;
@@ -312,8 +367,9 @@ export class Explorer {
     return this.path.length - 1;
   }
 
-  look(): void {
-    this.belief.sense(this.world, this.pos);
+  /** Sense from `from`, by default where it stands. True if something known changed. */
+  look(from = this.pos): boolean {
+    return this.belief.sense(this.world, from);
   }
 
   explored(): boolean {
@@ -322,43 +378,65 @@ export class Explorer {
 
   /** Whether a drop with top-left cell (c, r) is too close to be allowed. */
   nearBlock(c: number, r: number): boolean {
-    const gap = (p: number, low: number) => Math.max(low - p, 0, p - (low + 2 * CELL - 1));
-    const dx = gap(this.pos[0], c * CELL);
-    const dy = gap(this.pos[1], r * CELL);
-    return dx * dx + dy * dy <= DROP_MARGIN ** 2;
+    return tooClose(this.pos, c, r);
   }
 
+  /**
+   * The next decision. One at a time: the graph lives in buffers that the next
+   * call writes over.
+   */
   async plan(): Promise<Plan> {
-    const graph = this.buildGraph();
-    const waiting = !graph.neighbours.length ? 'trapped'
-      : graph.utility.every((u) => u === 0) ? 'stopped' : null;
-    if (waiting) return { graph, waiting, target: null };
-    const node = await this.policy.choose(graph);
-    return { graph, waiting, target: [graph.nodes[2 * node]!, graph.nodes[2 * node + 1]!] };
+    if (this.planning) throw new Error('this explorer is already planning');
+    this.planning = true;
+    try {
+      const graph = this.buildGraph();
+      const waiting = !graph.neighbours.length ? 'trapped'
+        : graph.utility.every((u) => u === 0) ? 'stopped' : null;
+      if (waiting) return { graph, waiting, target: null };
+      const node = await this.policy.choose(graph);
+      return { graph, waiting, target: [graph.nodes[2 * node]!, graph.nodes[2 * node + 1]!] };
+    } finally {
+      this.planning = false;
+    }
   }
 
-  /** Carry out a decision and count it. A null target is a wait. */
+  /** Carry out a decision at once and count it. A null target is a wait. */
   commit(target: Point | null): 'moved' | 'refused' | 'waited' {
-    let result: 'moved' | 'refused' | 'waited' = 'waited';
-    if (target) {
-      if (this.world.segmentClear(this.pos, target)) {
-        const dx = target[0] - this.pos[0];
-        const dy = target[1] - this.pos[1];
-        this.distance += Math.sqrt(dx * dx + dy * dy);
-        this.pos = target;
-        this.visited.add(target[1] * WIDTH + target[0]);
-        this.look();
-        result = 'moved';
-      } else {
-        this.refused++;
-        this.belief.bump(this.world, this.pos, target);
-        result = 'refused';
-      }
-      this.spots.push(this.pos);
+    if (!target) {
+      this.count();
+      return 'waited';
     }
+    if (!this.world.segmentClear(this.pos, target)) {
+      this.refuse(target);
+      return 'refused';
+    }
+    const dx = target[0] - this.pos[0];
+    const dy = target[1] - this.pos[1];
+    this.distance += Math.sqrt(dx * dx + dy * dy);
+    this.arrive(target);
+    return 'moved';
+  }
+
+  /** It has got to `target`; whoever moved it there adds up the distance. */
+  arrive(target: Point): void {
+    this.pos = target;
+    this.visited.add(target[1] * WIDTH + target[0]);
+    this.look();
+    this.spots.push(target);
+    this.count();
+  }
+
+  /** The way to `target` was blocked, and it is still where it was. */
+  refuse(target: Point): void {
+    this.refused++;
+    this.belief.bump(this.world, this.pos, target);
+    this.spots.push(this.pos);
+    this.count();
+  }
+
+  private count(): void {
     this.path.push(this.pos);
     if (this.stuckAt === null && this.stuck()) this.stuckAt = this.steps;
-    return result;
   }
 
   /** The last 20 moves and refused moves visit 2 or fewer spots. Waits do not count. */
@@ -403,10 +481,8 @@ export async function runRace(
 
     const plan = await explorer.plan();
     onPlan?.(plan);
-    // Waiting is only worth it while an edit is still to come.
-    if (plan.waiting && !edits.some((edit) => step < edit.step && edit.step < limit)) {
-      return explorer.trace(plan.waiting);
-    }
+    const end = waitingEnd(plan.waiting, edits.some((edit) => step < edit.step && edit.step < limit));
+    if (end) return explorer.trace(end);
     explorer.commit(plan.target);
   }
   return explorer.trace(explorer.stuck() ? 'stuck' : 'limit');

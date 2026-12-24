@@ -1,0 +1,48 @@
+# The release gate for the wall bug: no explorer may ever cross a wall.
+name: crossings
+
+on:
+  push:
+    paths:
+      - "site/src/engine/**"
+      - "site/tests/crossings/**"
+      - "lab/darklab/**"
+      - "lab/tests/test_crossings.py"
+      - ".github/workflows/crossings.yml"
+  pull_request:
+    paths:
+      - "site/src/engine/**"
+      - "site/tests/crossings/**"
+      - "lab/darklab/**"
+      - "lab/tests/test_crossings.py"
+      - ".github/workflows/crossings.yml"
+
+jobs:
+  browser-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+        working-directory: site
+      - run: npm run test:crossings
+        working-directory: site
+
+  python-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy scipy pillow onnxruntime pytest
+      - run: python -m pytest tests/test_crossings.py -s
+        working-directory: lab
+        env:
+          PYTHONPATH: .

@@ -101,6 +101,15 @@ class Inputs {
   }
 }
 
+/** The best-scoring move; ties go to the lowest node index. */
+export function bestMove(neighbours: readonly number[], scores: Float32Array): number {
+  let best = 0;
+  for (let i = 1; i < neighbours.length; i++) {
+    if (scores[i]! > scores[best]! || (scores[i] === scores[best] && neighbours[i]! < neighbours[best]!)) best = i;
+  }
+  return neighbours[best]!;
+}
+
 export async function loadPolicy(id: RobotId, bytes: ArrayBuffer): Promise<Policy> {
   const session = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'] });
   const inputs = new Inputs(id === 'hdplanner');
@@ -117,14 +126,6 @@ export async function loadPolicy(id: RobotId, bytes: ArrayBuffer): Promise<Polic
   };
   return {
     scores,
-    async choose(g) {
-      const logp = await scores(g);
-      let best = 0;
-      for (let i = 1; i < logp.length; i++) {
-        const node = g.neighbours[i]!;
-        if (logp[i]! > logp[best]! || (logp[i] === logp[best] && node < g.neighbours[best]!)) best = i;
-      }
-      return g.neighbours[best]!;
-    },
+    choose: async (g) => bestMove(g.neighbours, await scores(g)),
   };
 }

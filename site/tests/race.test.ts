@@ -1,0 +1,308 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Maze } from '../src/engine/grid';
+import { lineOffsets } from '../src/engine/pixels';
+import { loadPolicy, type Policy, type RobotId } from '../src/engine/policy';
+import { Race, type RaceEvent } from '../src/engine/race';
+import { Explorer, World, type Point } from '../src/engine/world';
+import { modelBytes } from './parity/check';
+
+// Whole stretches of races with the real models: slow when the machine is busy.
+vi.setConfig({ testTimeout: 60_000 });
+
+/** All free inside the border but for the given cells; the start is cell (2, 2). */
+function openMaze(walls: [number, number][] = []): Maze {
+  const cells = new Uint8Array(1200);
+  for (let r = 1; r < 29; r++) cells.fill(1, r * 40 + 1, r * 40 + 39);
+  for (const [c, r] of walls) cells[r * 40 + c] = 0;
+  return { cells, start: { c: 2, r: 2 } };
+}
+
+/** A corridor 2 cells wide from the start to an open hall. */
+function deadEnd(): Maze {
+  const walls: [number, number][] = [];
+  for (let c = 1; c <= 12; c++) walls.push([c, 1], [c, 4]);
+  return openMaze(walls);
+}
+
+/** The start point, in the race's coordinates (pixel centres). */
+const START = { x: 47.5, y: 39.5 };
+
+/** A stub that likes the move `best` returns; scores are what a policy gives. */
+function stub(best: (nodes: Point[], moves: number[]) => number): Policy {
+  return {
+    async scores(g) {
+      const nodes = Array.from({ length: g.n }, (_, i): Point => [g.nodes[2 * i]!, g.nodes[2 * i + 1]!]);
+      const pick = best(nodes, g.neighbours);
+      return Float32Array.from(g.neighbours, (node) => (node === pick ? 0 : -1));
+    },
+    async choose() {
+      throw new Error('the race reads scores, to report them');
+    },
+  };
+}
+
+/** Heads for a point. */
+const toward = ([tx, ty]: Point) => stub((nodes, moves) => moves.reduce((a, b) =>
+  (Math.hypot(nodes[b]![0] - tx, nodes[b]![1] - ty) < Math.hypot(nodes[a]![0] - tx, nodes[a]![1] - ty) ? b : a)));
+
+/** Ticks 100 ms at a time until `until` says so; returns every event. */
+async function run(race: Race, until: (events: RaceEvent[]) => boolean, ticks = 600): Promise<RaceEvent[]> {
+  const all: RaceEvent[] = [];
+  for (let i = 0; i < ticks && !until(all); i++) all.push(...await race.tick(100));
+  return all;
+}
+
+const count = (events: RaceEvent[], type: RaceEvent['type']) => events.filter((e) => e.type === type).length;
+const seen = (type: RaceEvent['type']) => (events: RaceEvent[]) => count(events, type) > 0;
+const robot = (race: Race) => race.snapshot().robots[0]!;
+const wait = async (race: Race, ms: number) => {
+  for (let t = 0; t < ms; t += 100) await race.tick(100);
+};
+
+const real = {} as Record<RobotId, Policy>;
+beforeAll(async () => {
+  for (const id of ['ariadne', 'large', 'hdplanner'] as const) real[id] = await loadPolicy(id, modelBytes(id));
+});
+
+describe('the referee', () => {
+  it('refuses every move through a wall, and the explorer stays put', async () => {
+    const through: Policy = {
+      ...stub((_, moves) => moves[0]!),
+      async scores(g) {
+        g.nodes.set([111, 39], 2 * g.neighbours[0]!); // behind the wall
+        return Float32Array.from(g.neighbours, (_, i) => -i);
+      },
+    };
+    const wall = Array.from({ length: 28 }, (_, i): [number, number] => [4, i + 1]);
+    wall.splice(20, 1);
+    const race = new Race(openMaze(wall), { ariadne: through });
+    const events = await run(race, (all) => count(all, 'refused') >= 4);
+    expect(count(events, 'refused')).toBeGreaterThanOrEqual(4);
+    expect(count(events, 'arrive')).toBe(0);
+    expect(robot(race)).toMatchObject({ ...START, distance: 0, moves: 0 });
+    expect(robot(race).refused).toBe(count(events, 'refused'));
+    // Each refusal takes a moment: they do not all happen at once.
+    const times = events.filter((e) => e.type === 'refused').map((e) => e.t);
+    expect(times[1]! - times[0]!).toBeGreaterThan(100);
+  });
+
+  it('turns an explorer back when a block lands ahead of it, and counts the way', async () => {
+    const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
+    await wait(race, 500); // 10 px along
+    const before = robot(race);
+    expect(before.x).toBeGreaterThan(START.x + 8);
+    expect(race.edit('drop', 5, 2)).toEqual({ ok: true }); // x 80 to 111
+    const events = await race.tick(100);
+    expect(count(events, 'bounce')).toBe(1);
+    expect(robot(race).x).toBeLessThan(before.x);
+    const back = await run(race, seen('arrive'));
+    const home = back.find((e) => e.type === 'arrive')!;
+    expect(home).toMatchObject({ ...START, bounced: true });
+    expect(robot(race).refused).toBe(1);
+    expect(robot(race).moves).toBe(0);
+    // there and back, plus at most one tick of the next move
+    expect(robot(race).distance).toBeGreaterThanOrEqual(2 * (before.x - START.x) - 1e-9);
+  });
+
+  it('holds an explorer walled in on both sides of its path until one side opens', async () => {
+    const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
+    await wait(race, 800); // 16 px along
+    expect(race.edit('drop', 1, 2)).toEqual({ ok: true }); // behind: up to x 47
+    race.speed = 0.01;
+    await wait(race, 2000);
+    expect(race.edit('drop', 5, 2)).toEqual({ ok: true }); // ahead: from x 80
+    expect(count(await race.tick(100), 'trapped')).toBe(1);
+    race.speed = 1;
+    const held = robot(race);
+    await wait(race, 2000);
+    expect(robot(race)).toMatchObject({ x: held.x, y: held.y, status: 'trapped' });
+    expect(race.edit('smash', 1, 2)).toEqual({ ok: true });
+    const events = await run(race, seen('arrive'));
+    expect([count(events, 'freed'), count(events, 'bounce')]).toEqual([1, 1]);
+    expect(events.find((e) => e.type === 'arrive')).toMatchObject({ ...START, bounced: true });
+  });
+});
+
+describe('edits', () => {
+  it('are rejected near an explorer, too soon, at the border or if they change nothing', async () => {
+    const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
+    expect(race.edit('drop', 3, 2)).toEqual({ ok: false, why: 'robot' }); // x from 48
+    expect(race.edit('drop', 0, 5)).toEqual({ ok: false, why: 'border' });
+    expect(race.edit('drop', 10.5, 5)).toEqual({ ok: false, why: 'border' });
+    expect(race.edit('smash', 20, 20)).toEqual({ ok: false, why: 'nothing' });
+    expect(race.edit('drop', 20, 20)).toEqual({ ok: true });
+    await wait(race, 1900);
+    expect(race.edit('drop', 25, 20)).toEqual({ ok: false, why: 'cooldown' });
+    await wait(race, 100);
+    expect(race.edit('drop', 25, 20)).toEqual({ ok: true });
+    expect(count(await race.tick(100), 'edit')).toBe(1);
+  });
+});
+
+describe('a sealed explorer', () => {
+  it('is trapped, then freed by a smash', async () => {
+    const race = new Race(deadEnd(), { ariadne: real.ariadne }, { speed: 4 });
+    expect(race.edit('drop', 10, 2)).toEqual({ ok: true });
+    const sealed = await run(race, seen('trapped'));
+    expect(count(sealed, 'trapped')).toBe(1);
+    expect(count(sealed, 'done')).toBe(0);
+    expect(robot(race).status).toBe('trapped');
+    await wait(race, 2000);
+    expect(race.snapshot().done).toBe(false);
+    expect(race.edit('smash', 10, 2)).toEqual({ ok: true });
+    const freed = await run(race, seen('arrive'));
+    expect(count(freed, 'freed')).toBe(1);
+    expect(robot(race).status).not.toBe('trapped');
+  });
+
+  it('ends once the audience can no longer edit', async () => {
+    const race = new Race(deadEnd(), { ariadne: real.ariadne }, { speed: 4 });
+    race.edit('drop', 10, 2);
+    await run(race, seen('trapped'));
+    race.finish();
+    const events = await race.tick(100);
+    expect(events.filter((e) => e.type === 'done')).toHaveLength(1);
+    expect(race.snapshot().done).toBe(true);
+    expect(race.edit('smash', 10, 2)).toEqual({ ok: false, why: 'over' });
+  });
+});
+
+describe('getting stuck', () => {
+  it('is reported once, not on every move', async () => {
+    const spots: Point[] = [];
+    const pacing = stub((nodes, moves) => {
+      const here = nodes[0]!;
+      if (spots.length < 2) spots.push(nodes[moves[0]!]!);
+      const target = here.join() === spots[0]!.join() ? spots[1]! : spots[0]!;
+      return moves.find((m) => nodes[m]!.join() === target.join())!;
+    });
+    const race = new Race(openMaze(), { ariadne: pacing }, { speed: 4 });
+    const events = await run(race, (all) => count(all, 'arrive') >= 40, 2000);
+    expect(count(events, 'arrive')).toBeGreaterThanOrEqual(40);
+    expect(count(events, 'stuck')).toBe(1);
+    expect(robot(race).status).toBe('stuck');
+  });
+});
+
+describe('the race', () => {
+  const script = async () => {
+    const race = new Race(openMaze(), { ariadne: real.ariadne, hdplanner: real.hdplanner }, { speed: 4 });
+    const events = await run(race, () => false, 20);
+    race.edit('drop', 12, 4);
+    events.push(...await run(race, () => false, 30));
+    race.edit('smash', 12, 4);
+    events.push(...await run(race, () => false, 20));
+    return { events, state: race.snapshot() };
+  };
+
+  it('gives the same events every time', async () => {
+    const first = await script();
+    expect(count(first.events, 'arrive')).toBeGreaterThan(10);
+    expect(await script()).toEqual(first);
+  });
+
+  it('reports every candidate move with its score, in plain data', async () => {
+    const race = new Race(openMaze(), { large: real.large });
+    const events = await race.tick(100);
+    const decide = events.find((e) => e.type === 'decide')!;
+    if (decide.type !== 'decide') throw new Error('unreachable');
+    expect(decide.moves.length).toBeGreaterThan(1);
+    const top = Math.max(...decide.moves.map((m) => m.score));
+    expect(decide.moves.find((m) => m.score === top)).toMatchObject({ x: decide.target.x, y: decide.target.y });
+    expect(structuredClone(events)).toEqual(events);
+    const state = race.snapshot();
+    expect(structuredClone(state)).toEqual(state);
+    expect(state.robots[0]!.known).toHaveLength(1200);
+    expect(state.robots[0]!.sensing[2 * 40 + 2]).toBe(1);
+    expect(state.robots[0]!.sensing[20 * 40 + 30]).toBe(0);
+    expect([...new Set(state.robots[0]!.known)].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('does not jump when a tick is long or a decision is slow', async () => {
+    let release = () => {};
+    const slow = toward([600, 39]);
+    const quick = slow.scores;
+    slow.scores = async (g) => {
+      await new Promise<void>((done) => { release = done; });
+      return quick(g);
+    };
+    const race = new Race(openMaze(), { ariadne: slow });
+    const first = race.tick(5000);
+    expect(await race.tick(5000)).toEqual([]); // still busy: this time is not owed
+    release();
+    await first;
+    expect(race.snapshot().t).toBeCloseTo(100, 6);
+    const { x, y, distance } = robot(race);
+    expect([Math.hypot(x - START.x, y - START.y), distance].map((v) => +v.toFixed(6))).toEqual([2, 2]);
+  });
+
+  it('plans again when the maze changes while an explorer is deciding', async () => {
+    const gates: (() => void)[] = [];
+    const slow = toward([600, 39]);
+    const quick = slow.scores;
+    slow.scores = async (g) => {
+      await new Promise<void>((done) => { gates.push(done); });
+      return quick(g);
+    };
+    const race = new Race(openMaze(), { ariadne: slow });
+    const tick = race.tick(100);
+    while (gates.length < 1) await new Promise((r) => setTimeout(r));
+    race.edit('drop', 5, 2);
+    gates[0]!();
+    while (gates.length < 2) await new Promise((r) => setTimeout(r));
+    gates[1]!();
+    const events = await tick;
+    expect([count(events, 'decide'), count(events, 'refused')]).toEqual([1, 0]);
+  });
+
+  it('survives corridors 1 cell wide', async () => {
+    const cells = new Uint8Array(1200);
+    for (let r = 2; r <= 26; r += 4) cells.fill(1, r * 40 + 2, r * 40 + 37);
+    for (let c = 2; c <= 36; c += 7) for (let r = 2; r <= 26; r++) cells[r * 40 + c] = 1;
+    const race = new Race({ cells, start: { c: 2, r: 2 } }, real, { speed: 4 });
+    await wait(race, 1000);
+    race.edit('drop', 8, 1);
+    await wait(race, 3000);
+    race.edit('smash', 8, 3);
+    await wait(race, 3000);
+    expect(race.snapshot().robots).toHaveLength(3);
+  });
+});
+
+describe('engine guards', () => {
+  it('will not plan twice at once for one explorer', async () => {
+    const explorer = new Explorer('ariadne', new World(openMaze()), [47, 39], real.ariadne);
+    const first = explorer.plan();
+    await expect(explorer.plan()).rejects.toThrow(/already/);
+    await first;
+    await explorer.plan();
+  });
+
+  it('rejects cells that are not whole numbers', () => {
+    const world = new World(openMaze());
+    for (const [c, r] of [[10.5, 5], [5, 7.25], [NaN, 5]]) expect(world.edit('drop', c!, r!)).toBe(false);
+  });
+
+  // The race draws an explorer on the straight line between pixel centres, and
+  // the referee checks the walk: every pixel the line enters must be on it.
+  it('has a walk that covers the straight line', () => {
+    for (let dx = -80; dx <= 80; dx++) {
+      for (let dy = -80; dy <= 80; dy++) {
+        const walk = lineOffsets(dx, dy);
+        const on = new Set<number>();
+        for (let i = 0; i < walk.length; i += 2) on.add(walk[i]! * 1000 + walk[i + 1]!);
+        const cuts = [0, 1];
+        for (let k = 0; k < Math.abs(dx); k++) cuts.push((k + 0.5) / Math.abs(dx));
+        for (let k = 0; k < Math.abs(dy); k++) cuts.push((k + 0.5) / Math.abs(dy));
+        cuts.sort((a, b) => a - b);
+        for (let i = 1; i < cuts.length; i++) {
+          if (cuts[i]! - cuts[i - 1]! < 1e-12) continue;
+          const t = (cuts[i]! + cuts[i - 1]!) / 2;
+          const x = Math.floor(0.5 + t * dx);
+          const y = Math.floor(0.5 + t * dy);
+          if (!on.has(x * 1000 + y)) expect.fail(`(${dx}, ${dy}) enters (${x}, ${y})`);
+        }
+      }
+    }
+  });
+});
