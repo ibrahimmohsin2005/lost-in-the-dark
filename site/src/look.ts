@@ -7,12 +7,11 @@
  */
 import * as THREE from 'three';
 import { CELL, COLS, ROWS, toPixels, type Maze } from './engine/grid';
-import { createFieldTexture, createFog, type Slot } from './scene/fog';
-import { computeLit, LIT_H, LIT_W } from './scene/lights';
+import { createFog, type Slot } from './scene/fog';
 import { uniforms } from './scene/materials';
-import type { Quality } from './scene/quality';
 import { createRobots } from './scene/robots';
 import type { Stage } from './scene/stage';
+import { createSurvey } from './scene/survey';
 import type { Walls } from './scene/walls';
 
 interface Point {
@@ -97,20 +96,16 @@ export function startLook(options: {
   walls: Walls;
   maze: Maze;
   params: URLSearchParams;
-  quality: Quality;
   host: HTMLElement;
 }) {
-  const { stage, maze, params, quality, host } = options;
+  const { stage, maze, params, host } = options;
   const pixels = toPixels(maze);
   const { path, parked } = plan(maze);
   const length = (path.length - 1) * CELL;
 
   const fog = createFog();
   const robots = createRobots(['ariadne', 'large', 'hdplanner', 'ours']);
-  const lit = computeLit(pixels, []);
-  const litTexture = createFieldTexture(lit);
-  uniforms.uLit.value = litTexture;
-  const known = SLOTS.map(() => new Uint8Array(LIT_W * LIT_H));
+  const survey = createSurvey(fog);
 
   const poses = [{ ...path[0]!, heading: 0 }, ...parked.map((p, i) => ({ ...p, heading: [2.4, -0.7, 0.9][i]! }))];
   SLOTS.forEach((slot) => {
@@ -135,17 +130,9 @@ export function startLook(options: {
   };
 
   const shine = () => {
-    computeLit(pixels, poses, lit);
-    litTexture.needsUpdate = true;
+    survey.light(pixels, poses);
     SLOTS.forEach((slot) => {
-      const map = known[slot]!;
-      let grew = false;
-      for (let i = 0; i < map.length; i++)
-        if (!map[i] && lit[i * 4 + slot]) {
-          map[i] = 1;
-          grew = true;
-        }
-      if (grew) fog.setKnown(slot, map);
+      survey.learn(slot);
       robots[slot]!.setPose(poses[slot]!.x, poses[slot]!.y, poses[slot]!.heading);
     });
   };
@@ -207,7 +194,6 @@ export function startLook(options: {
       frames = since = 0;
     }
     if (!started) return;
-    fog.object.visible = quality.tier < 2;
     const step = Math.min(dt, 0.05);
     fogAge += step * 1000;
     if (!held) uniforms.uFog.value = Math.min(1, fogAge / FOG_IN_MS);
@@ -223,10 +209,7 @@ export function startLook(options: {
       // Start the tour again, in the dark.
       if (travelled > length + SPEED * 4) {
         travelled = 0;
-        known.forEach((map, slot) => {
-          map.fill(0);
-          fog.setKnown(slot as Slot, map);
-        });
+        survey.reset();
       }
     }
     if (!params.has('sweep')) robots.forEach((robot) => robot.update(step));

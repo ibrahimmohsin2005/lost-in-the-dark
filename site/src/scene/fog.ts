@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { COLS, ROWS } from '../engine/grid';
 import { LIT_H, LIT_W } from './lights';
-import { FIELD, uniforms } from './materials';
+import { FIELD, MIST_LAYER, uniforms } from './materials';
 
 export const KNOWN_EASE_MS = 400;
 const BURN_MS = 2500;
@@ -71,6 +71,7 @@ export function createFog(): Fog {
   );
   object.position.y = MIST_HEIGHT;
   object.renderOrder = 2;
+  object.layers.set(MIST_LAYER); // the stage's camera decides whether it shows
 
   let easing = false;
   let burning = false;

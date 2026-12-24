@@ -66,12 +66,12 @@ describe('computeLit', () => {
     const px = map([192, 112, 16, 96], [320, 0, 16, 300]);
     const robots = [robot, { x: 250, y: 200 }, { x: 400, y: 300 }, { x: 500, y: 100 }];
     const out = computeLit(px, robots);
-    for (let i = 0; i < 20; i++) computeLit(px, robots, out);
-    const times = Array.from({ length: 21 }, () => {
+    for (let i = 0; i < 200; i++) computeLit(px, robots, out); // let the compiler settle
+    const times = Array.from({ length: 201 }, () => {
       const start = performance.now();
       computeLit(px, robots, out);
       return performance.now() - start;
     });
-    expect(times.sort((a, b) => a - b)[10]).toBeLessThan(4);
+    expect(times.sort((a, b) => a - b)[100]).toBeLessThan(4);
   });
 });

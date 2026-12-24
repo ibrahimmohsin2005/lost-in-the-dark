@@ -16,17 +16,18 @@ const number = (name: string) => {
 
 const app = document.querySelector('#app')!;
 const canvas = document.createElement('canvas');
-
 // ?style=1 is the style frame of the new dungeon look, loaded on its own.
 if (params.has('style')) await (await import('./dungeon/style')).startStyle(app as HTMLElement, params);
 else {
-  app.replaceChildren(canvas);
-  let stage: Stage | undefined;
-  try {
-    stage = createStage(canvas);
-  } catch {
-    app.replaceChildren(createNotice("This browser can't show 3D"));
-  }
+app.replaceChildren(canvas);
+let stage: Stage | undefined;
+try {
+  stage = createStage(canvas);
+} catch (error) {
+  console.error(error);
+  app.replaceChildren(createNotice("This browser can't show 3D"));
+}
+
   if (stage) await start(stage);
 }
 
@@ -60,7 +61,7 @@ async function start(stage: Stage) {
 
   const at = number('at');
   if (at !== undefined) return walls.seek(at);
-  const test = startLook({ stage, walls, maze, params, quality, host: app as HTMLElement });
+  const test = startLook({ stage, walls, maze, params, host: app as HTMLElement });
   if (number('t') !== undefined) {
     // A held moment, for screenshots: no rise.
     walls.seek(Infinity);

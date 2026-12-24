@@ -11,6 +11,8 @@ export const WALL_HEIGHT = 1.2;
 export const REFLECTION_LAYER = 1;
 /** Things that glow are on this layer too; the half-resolution pass draws only it. */
 export const GLOW_LAYER = 2;
+/** The mist sheet's layer: the stage leaves it out from the tier that drops dust. */
+export const MIST_LAYER = 3;
 
 /** One texel per cell: R = current wall height, G = drawn wall, B = free. */
 export function createCellTexture(data: Uint8Array): THREE.DataTexture {
@@ -106,10 +108,10 @@ vec3 fogColor(vec2 p) {
   return mix(vec3(8.0, 13.0, 26.0), vec3(27.0, 41.0, 71.0), m) / 255.0;
 }
 
-/** The fog covers the board, and thins out beyond its edge. */
+/** The fog covers the whole board, and thins out only beyond its edge. */
 float boardAt(vec2 p) {
-  vec2 d = max(abs(p) - GRID * 0.5 + 4.0, 0.0);
-  return 1.0 - smoothstep(0.0, 6.5, length(d));
+  vec2 d = max(abs(p) - GRID * 0.5, 0.0);
+  return 1.0 - smoothstep(0.0, 4.5, length(d));
 }
 
 /**
@@ -464,14 +466,15 @@ void main() {
   float grit = 0.82 + 0.35 * (noise.y - 0.5) + 0.22 * (fine - 0.5);
   vec3 lamps = robotLight(vWorld.xz, vWorld.xz, vec3(0.0, 1.0, 0.0));
   vec3 light = lamps * grit * (isFree ? 0.52 * (1.0 - contact * 0.45) : 0.09);
-  // Ground that has been surveyed keeps a faint slate tone when the light moves on.
-  if (isFree) cloth += vec3(15.0, 21.0, 33.0) / 255.0 * uFog * (1.0 - contact * 0.6) * (0.8 + 0.4 * noise.x);
   float known = knownAt(vWorld.xz);
+  // Ground that has been surveyed keeps a faint slate tone when the light moves on.
+  if (isFree) cloth += vec3(15.0, 21.0, 33.0) / 255.0 * uFog * known * (1.0 - contact * 0.6) * (0.8 + 0.4 * noise.x);
   float board = boardAt(vWorld.xz);
-  if (known < 1.0 && board > 0.0) {
-    // A ragged, wispy shoreline between what is known and what is not.
-    if (known > 0.0) // round off the texel steps along the shore
-      known = (known * 2.0 + knownAt(vWorld.xz + vec2(0.2, 0.13)) + knownAt(vWorld.xz - vec2(0.2, 0.13))) * 0.25;
+  if (known > 0.0 && known < 1.0 && board > 0.0) {
+    // A ragged, wispy shoreline between what is known and what is not; wholly
+    // unknown ground is left alone, so none of it shows through.
+    // Round off the texel steps along the shore.
+    known = (known * 2.0 + knownAt(vWorld.xz + vec2(0.2, 0.13)) + knownAt(vWorld.xz - vec2(0.2, 0.13))) * 0.25;
     float wisp = mist(vWorld.xz * 1.5);
     known = smoothstep(0.0, 1.0, known * 1.4 - (wisp - 0.3) * 0.5 * (1.0 - known));
   }
