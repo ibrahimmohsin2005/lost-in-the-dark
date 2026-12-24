@@ -16,7 +16,7 @@ import { uniforms } from '../dungeon/shade';
 import { candleFlames } from '../dungeon/story';
 import { createFog, type Fog } from './fog';
 import type { Tier } from './quality';
-import { createRobots, createTags, IDS, share, spread, type Cast, type RobotView } from './robots';
+import { createRobots, createTags, IDS, share, spread, type Cast, type RobotId, type RobotView } from './robots';
 import type { Stage, View } from './stage';
 import { createWalls, type Walls } from './walls';
 
@@ -69,12 +69,21 @@ export interface Dungeon {
   dispose(): void;
 }
 
-export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cast; host: HTMLElement }): Dungeon {
-  const { stage, assets, cast, host } = options;
+export interface DungeonOptions {
+  stage: Stage;
+  assets: Assets;
+  cast: Cast;
+  host: HTMLElement;
+  /** Who stands in it: all four, or nobody for the drawing board. */
+  ids?: readonly RobotId[];
+}
+
+export function createDungeon(options: DungeonOptions): Dungeon {
+  const { stage, assets, cast, host, ids = IDS } = options;
   let env = hall(stage.renderer);
   const fog = createFog();
   const walls = createWalls(assets, (c, r, wall) => fog.observe(c, r, wall));
-  const robots = createRobots(IDS, cast, env.texture);
+  const robots = createRobots(ids, cast, env.texture);
   const flames = createFlames(400);
   const torchLight = createLightMap();
   const flameLight = createLightMap();

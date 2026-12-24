@@ -48,6 +48,8 @@ export interface Stage {
   /** `ease` pulls the camera there over a second or two instead of cutting. */
   frame(view: View, ease?: boolean): void;
   setTier(tier: Tier): void;
+  /** Draws nothing while something else covers the page. */
+  pause(paused: boolean): void;
   dispose(): void;
 }
 
@@ -116,7 +118,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
   const callbacks: ((dt: number) => void)[] = [];
   const drawing: (() => void)[] = [];
-  renderer.setAnimationLoop((now: number) => {
+  const draw = (now: number) => {
     const dt = Math.min(0.1, (now - (last ?? now)) / 1000);
     // The whole gap, so a hidden tab is not mistaken for a slow machine.
     const gap = (now - (last ?? now)) / 1000;
@@ -130,7 +132,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     for (const cb of drawing) cb();
     renderer.info.reset();
     composer.render();
-  });
+  };
+  renderer.setAnimationLoop(draw);
 
   return {
     scene,
@@ -160,6 +163,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         }
       bloom.enabled = tier < 3;
       size(); // the pixel ratio may have changed; the camera stays on its way
+    },
+    pause(paused) {
+      last = undefined;
+      renderer.setAnimationLoop(paused ? null : draw);
     },
     dispose() {
       renderer.setAnimationLoop(null);
