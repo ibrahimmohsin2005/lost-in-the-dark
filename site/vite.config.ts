@@ -19,6 +19,9 @@ export default defineConfig({
           include: ['tests/**/*.test.ts'],
           // The crossing races have their own config: npm run test:crossings.
           exclude: ['tests/timing.test.ts', 'tests/crossings/**'],
+          // Some load the real networks and race them: slow on a busy machine.
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
           sequence: { groupOrder: 0 },
         },
       },

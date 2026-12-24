@@ -21,7 +21,7 @@ interface Recorded extends Omit<Trace, 'path'> {
   code: string;
   edits: unknown[];
   path: number[][];
-  graphs: number[][]; // [nodes, edges, ...beacons] of each graph
+  graphs: number[][]; // [nodes, edges, utility sum, moves, ...moves, ...beacons] of each graph
 }
 
 export function modelBytes(id: string): ArrayBuffer {
@@ -55,7 +55,10 @@ export function parity(shard: number): void {
         onPlan: ({ graph }) => {
           let edges = 0;
           for (const edge of graph.adj) edges += edge;
-          graphs.push([graph.n, edges, ...('beacons' in graph ? (graph.beacons as number[]) : [])]);
+          let utility = 0;
+          for (let i = 0; i < graph.n; i++) utility += graph.utility[i]!;
+          graphs.push([graph.n, edges, utility, graph.neighbours.length, ...graph.neighbours,
+            ...('beacons' in graph ? (graph.beacons as number[]) : [])]);
         },
       });
       expect(firstDifference(graphs, python.graphs)).toBe('same');

@@ -3,9 +3,9 @@
 Usage: python -m darklab.fixtures
 One file per robot, site/tests/fixtures/parity-{id}.json. Every maze is from the
 authors' `train` folder, never an evaluation one. 25 races run unchanged and 25
-with edits before decisions 4, 8, 12 and 16. `graphs` holds [nodes, edges] of
-every graph built, the one that ended the race included; for HDPlanner the
-beacons follow the two numbers.
+with edits before decisions 4, 8, 12 and 16. `graphs` holds [nodes, edges,
+utility sum, number of moves, the moves...] of every graph built, the one that
+ended the race included; for HDPlanner the beacons follow.
 
 None of those 50 makes an explorer wait, so `extra` holds a few races with edits
 before every fourth decision that do, and that then move again. No race found
@@ -60,7 +60,8 @@ def race(policy: robots.Policy, robot_id: str, name: str, maze: Maze, edits: lis
 
     def recorded(*args):
         graph = build(*args)
-        graphs.append([len(graph.nodes), int(graph.adj.sum()), *getattr(graph, "beacons", [])])
+        graphs.append([len(graph.nodes), int(graph.adj.sum()), float(graph.utility.sum()),
+                       len(graph.neighbours), *(int(n) for n in graph.neighbours), *getattr(graph, "beacons", [])])
         return graph
 
     setattr(robots, builder, recorded)

@@ -37,6 +37,16 @@ describe('the walk', () => {
 });
 
 describe('edits', () => {
+  it('refresh the half-size map HDPlanner senses', () => {
+    const world = new World(openMaze());
+    const at = (x: number, y: number) => world.halfPixels()[(y / 2) * (WIDTH / 2) + x / 2];
+    expect(at(10 * 16, 10 * 16)).toBe(FREE_PX);
+    expect(world.edit('drop', 10, 10)).toBe(true);
+    expect(at(10 * 16, 10 * 16)).toBe(WALL_PX);
+    expect(world.edit('smash', 10, 10)).toBe(true);
+    expect(at(10 * 16, 10 * 16)).toBe(FREE_PX);
+  });
+
   it('change a 2 x 2 block once', () => {
     const world = new World(openMaze());
     expect(world.edit('drop', 10, 10)).toBe(true);
