@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGlow } from './glow';
 import { BACKGROUND, createTableMaterial, REFLECTION_LAYER, uniforms } from './materials';
 import type { Tier } from './quality';
 
@@ -78,13 +79,19 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   observer.observe(canvas);
   resize();
 
+  const glow = createGlow();
   const callbacks: ((dt: number) => void)[] = [];
   let last: number | undefined;
   renderer.setAnimationLoop((now: number) => {
     const dt = last === undefined ? 0 : (now - last) / 1000;
     last = now;
     for (const cb of callbacks) cb(dt);
+    // Count the whole frame, glow passes included.
+    renderer.info.autoReset = false;
+    renderer.info.reset();
     renderer.render(scene, camera);
+    if (uniforms.uGlow.value > 0 && uniforms.uFog.value > 0) glow.render(renderer, scene, camera);
+    renderer.info.autoReset = true;
   });
 
   return {
@@ -110,6 +117,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     dispose() {
       renderer.setAnimationLoop(null);
       observer.disconnect();
+      glow.dispose();
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.geometry.dispose();

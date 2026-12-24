@@ -9,6 +9,8 @@ export const BACKGROUND = 0x05070d;
 export const WALL_HEIGHT = 1.2;
 /** Mirrored walls live on this camera layer, so the effects tier reaches walls made later. */
 export const REFLECTION_LAYER = 1;
+/** Things that glow are on this layer too; the half-resolution pass draws only it. */
+export const GLOW_LAYER = 2;
 
 /** One texel per cell: R = current wall height, G = drawn wall, B = free. */
 export function createCellTexture(data: Uint8Array): THREE.DataTexture {
@@ -57,15 +59,99 @@ export const uniforms = {
   uCells: { value: null as THREE.DataTexture | null },
   uNoise: { value: createNoise() },
   uFocus: { value: new THREE.Vector3(0, 0, 20) }, // x, z and radius of the lamp's pool
+  uTime: { value: 0 },
+  uFog: { value: 0 }, // how far the darkness has closed in; 0 shows the whole maze
+  uKnown: { value: null as THREE.DataTexture | null }, // 160 x 120, one channel per robot
+  uLit: { value: null as THREE.DataTexture | null }, // the same, for light right now
+  uView: { value: new THREE.Vector4(1, 1, 1, 1) }, // whose knowledge is shown
+  uBurn: { value: 0 }, // the fog burning away at the end
+  uRobotColor: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, // screen (sRGB) values
+  uRobotPos: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, // x, z, switched on
+  uSweep: { value: [0, 1, 2, 3].map(() => new THREE.Vector2()) }, // ring radius, strength
 };
+
+/**
+ * What the robots know and light, and the fog over everything else. Positions
+ * are world x and z; colours here are screen values, added after tone mapping.
+ */
+export const FIELD = /* glsl */ `
+uniform float uTime, uFog, uBurn;
+uniform sampler2D uKnown, uLit, uNoise;
+uniform vec4 uView;
+uniform vec3 uRobotColor[4];
+uniform vec3 uRobotPos[4];
+
+const vec2 GRID = vec2(${COLS}.0, ${ROWS}.0);
+
+/** 1 where the ground has been discovered (or the fog is off), 0 where it is unknown. */
+float knownAt(vec2 p) {
+  vec4 k = texture2D(uKnown, p / GRID + 0.5) * uView;
+  float known = max(max(k.r, k.g), max(k.b, k.a));
+  if (uBurn > 0.0) {
+    float ragged = texture2D(uNoise, p / 13.0).r;
+    known = max(known, smoothstep(0.0, 0.25, uBurn * 1.3 - ragged));
+  }
+  return mix(1.0, known, uFog);
+}
+
+/** Slow, drifting, two-octave mist. */
+float mist(vec2 p) {
+  float a = texture2D(uNoise, p / 27.0 + uTime * vec2(0.0055, 0.0027)).r;
+  float b = texture2D(uNoise, p / 10.0 - uTime * vec2(0.0075, 0.012) + a * 0.24).r;
+  return a * 0.58 + b * 0.42;
+}
+
+vec3 fogColor(vec2 p) {
+  float m = smoothstep(0.28, 0.76, mist(p));
+  return mix(vec3(8.0, 13.0, 26.0), vec3(27.0, 41.0, 71.0), m) / 255.0;
+}
+
+/** The fog covers the board, and thins out beyond its edge. */
+float boardAt(vec2 p) {
+  vec2 d = max(abs(p) - GRID * 0.5 + 4.0, 0.0);
+  return 1.0 - smoothstep(0.0, 6.5, length(d));
+}
+
+/**
+ * The colour the robots' lamps throw on a surface at p (lit is sampled at s).
+ * The sum keeps its hue and levels off, so overlapping pools never turn white.
+ */
+vec3 robotLight(vec2 s, vec2 p, vec3 normal) {
+  vec4 l = texture2D(uLit, s / GRID + 0.5);
+  if (l.r + l.g + l.b + l.a <= 0.0) return vec3(0.0);
+  vec3 sum = vec3(0.0);
+  float weight = 0.0;
+  float total = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float facing = 1.0;
+    if (normal.y < 0.5) {
+      vec2 to = uRobotPos[i].xy - p;
+      facing = 0.3 + 0.95 * max(dot(normal.xz, to / max(length(to), 0.001)), 0.0);
+    }
+    float w = l[i] * l[i] * facing;
+    sum += uRobotColor[i] * w;
+    weight += w;
+    total += l[i] * facing;
+  }
+  if (weight <= 0.0) return vec3(0.0);
+  vec3 hue = sum / weight;
+  float grey = dot(hue, vec3(0.3, 0.59, 0.11));
+  hue = clamp(mix(vec3(grey), hue, 1.2), 0.0, 1.0);
+  return hue * (1.0 - exp(-1.6 * total));
+}
+
+vec3 screenBlend(vec3 under, vec3 light) {
+  return under + light * (1.0 - under);
+}
+`;
 
 const COMMON = /* glsl */ `
 uniform float uRoom, uEdge, uGlow, uChalk, uChalkRadius;
-uniform sampler2D uCells, uNoise;
+uniform sampler2D uCells;
 uniform vec3 uFocus;
+uniform vec2 uSweep[4];
 varying vec3 vWorld;
-
-const vec2 GRID = vec2(${COLS}.0, ${ROWS}.0);
+${FIELD}
 const vec3 KEY_DIR = normalize(vec3(-0.55, 0.72, -0.25));
 const vec3 KEY = vec3(1.0, 0.93, 0.84);
 const vec3 SKY = vec3(0.45, 0.56, 0.80);
@@ -89,15 +175,21 @@ vec3 stoneLight(vec3 normal) {
 /** Tone map, then blend towards the exact background colour away from the model. */
 const SURFACE = /* glsl */ `
 const vec3 background = vec3(5.0, 7.0, 13.0) / 255.0;
-void surface(vec3 color, vec3 world, float alpha, vec3 cloth) {
+void surface(vec3 color, vec3 world, float alpha, vec3 cloth, vec3 light, float known, float fogged) {
   gl_FragColor = vec4(color, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   gl_FragColor.rgb += cloth; // screen colour, so the table meets the background exactly
+  gl_FragColor.rgb = screenBlend(gl_FragColor.rgb, light);
+  float unknown = (1.0 - known) * fogged;
+  if (unknown > 0.001) {
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor(world.xz), unknown);
+    gl_FragColor.a = mix(gl_FragColor.a, 1.0, unknown);
+  }
   float far = length((world.xz - uFocus.xy) * vec2(0.8, 1.0)) / uFocus.z;
   float fade = smoothstep(1.05, 2.1, far);
   float grain = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-  gl_FragColor = vec4(mix(gl_FragColor.rgb, background, fade) + grain, mix(alpha, 1.0, fade));
+  gl_FragColor = vec4(mix(gl_FragColor.rgb, background, fade) + grain, mix(gl_FragColor.a, 1.0, fade));
 }
 `;
 
@@ -107,7 +199,8 @@ attribute vec4 aCorner; // north-east, south-east, south-west, north-west inner 
 attribute float aTone;
 varying vec3 vWorld, vNormal2, vLocal;
 varying vec4 vOpen, vCorner;
-varying float vTone, vHeight;
+varying float vTone, vHeight, vFound;
+${FIELD}
 
 void main() {
   vLocal = position;
@@ -118,8 +211,18 @@ void main() {
   mat4 model = modelMatrix * instanceMatrix;
   vec4 world = model * vec4(position, 1.0);
   vHeight = abs((model * vec4(0.0, 1.0, 0.0, 0.0)).y);
+  // A block shows once any of it has been seen, and grows as it hardens.
+  vFound = 1.0;
+  if (uFog > 0.0) {
+    vec2 centre = (model * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+    vFound = 0.0;
+    for (int x = -1; x <= 1; x++)
+      for (int y = -1; y <= 1; y++) vFound = max(vFound, knownAt(centre + vec2(x, y) * 0.375));
+  }
+  world.y *= mix(0.35, 1.0, smoothstep(0.0, 1.0, vFound));
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
+  if (vFound < 0.02) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // never seen: not drawn at all
 }
 `;
 
@@ -127,7 +230,7 @@ const WALL_FRAGMENT = /* glsl */ `
 uniform float uMirror;
 varying vec3 vNormal2, vLocal;
 varying vec4 vOpen, vCorner;
-varying float vTone, vHeight;
+varying float vTone, vHeight, vFound;
 ${COMMON}
 ${SURFACE}
 
@@ -155,35 +258,56 @@ void main() {
   // Distances from each edge of the block, in cells.
   vec2 p = vLocal.xz + 0.5;
   vec4 side = vec4(p.y, 1.0 - p.x, 1.0 - p.y, p.x);
-  float edge = 0.0;
+  const vec2 OUT[4] = vec2[4](vec2(0.0, -1.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0));
+  float edge = 0.0; // as seen under room light, only towards known ground
   float halo = 0.0;
+  vec3 caught = vec3(0.0); // robot light on the lit edges
+  vec3 spill = vec3(0.0); // and washing back over the stone top
   float drop = (1.0 - vLocal.y) * vHeight; // distance below the top
   if (top) {
     for (int i = 0; i < 4; i++) {
       float strength = vOpen[i] > 0.6 ? 1.0 : vOpen[i];
       if (strength == 0.0) continue;
       float e = line(side[i], vOpen[i] > 0.6 ? 0.06 : 0.035) * strength;
-      edge = max(edge, e);
-      if (uGlow > 0.0) halo = max(halo, exp(-side[i] * 7.0) * step(0.6, vOpen[i]));
+      float h = 0.0;
+      if (uGlow > 0.0) h = exp(-side[i] * 7.0) * step(0.6, vOpen[i]);
+      bool nearOpen = vOpen[i] > 0.6;
+      if (e + h < 0.01 && !nearOpen) continue;
+      // Judged just past the edge, so a line never gives away what lies beyond it.
+      vec2 beyond = vWorld.xz + OUT[i] * (side[i] + 0.2);
+      float k = knownAt(beyond);
+      edge = max(edge, e * k);
+      halo = max(halo, h * k);
+      vec3 there = robotLight(beyond, vWorld.xz, n) * k;
+      caught = max(caught, there * (e + h * 0.16));
+      if (nearOpen) spill = max(spill, there * exp(-side[i] * 1.7));
     }
     vec4 corner = vec4(
       length(vec2(side.y, side.x)), length(vec2(side.y, side.z)),
       length(vec2(side.w, side.z)), length(vec2(side.w, side.x)));
     for (int i = 0; i < 4; i++) {
       if (vCorner[i] == 0.0) continue;
-      edge = max(edge, line(corner[i], 0.06));
-      if (uGlow > 0.0) halo = max(halo, exp(-corner[i] * 7.0));
+      float e = line(corner[i], 0.06);
+      float h = 0.0;
+      if (uGlow > 0.0) h = exp(-corner[i] * 7.0);
+      if (e + h < 0.01) continue;
+      vec2 beyond = vWorld.xz + (OUT[i] + OUT[(i + 1) % 4]) * 0.25;
+      float k = knownAt(beyond);
+      edge = max(edge, e * k);
+      halo = max(halo, h * k);
+      caught = max(caught, robotLight(beyond, vWorld.xz, n) * (e + h * 0.16) * k);
     }
   } else {
     int face = n.z < -0.5 ? 0 : n.x > 0.5 ? 1 : n.z > 0.5 ? 2 : 3;
     float open = vOpen[face];
     // Light from the lip spilling down the face, and shade where it meets the floor.
     color *= mix(0.3, 1.0, smoothstep(0.0, 0.75, vWorld.y));
+    float k = knownAt(vWorld.xz + OUT[face] * 0.2);
     if (open > 0.6) {
-      edge = line(drop, 0.022) * 0.8;
-      if (uGlow > 0.0) halo = exp(-drop * 4.2) * 0.7;
+      edge = line(drop, 0.022) * 0.8 * k;
+      if (uGlow > 0.0) halo = exp(-drop * 4.2) * 0.7 * k;
     } else if (open > 0.0) {
-      edge = line(drop, 0.015) * 0.22;
+      edge = line(drop, 0.015) * 0.22 * k;
     }
   }
   // A line on a face seen almost edge-on would break into dots.
@@ -197,8 +321,45 @@ void main() {
   float lip = mix(0.82, 1.12, noise.y) * uEdge * risen;
   color += EDGE * (edge * 1.15 + halo * 0.085 * uGlow) * lip;
 
-  if (uMirror > 0.5) color *= exp(vWorld.y * 1.6); // the reflection dies with depth
-  surface(color, vWorld, 1.0, vec3(0.0));
+  // The robots' own light: full on a face that looks at them, faint across the stone tops.
+  vec2 sampled = vWorld.xz + n.xz * 0.2;
+  vec3 lamps = robotLight(sampled, vWorld.xz, n);
+  float surfaceTone = 0.55 + 0.45 * mottle;
+  vec3 light = top
+    ? max(lamps * 0.12, spill * 0.3) * surfaceTone + caught
+    : lamps * surfaceTone * (0.16 + 0.34 * smoothstep(0.0, 1.0, vWorld.y / ${WALL_HEIGHT.toFixed(2)})) + lamps * (edge + halo * 0.2);
+
+  // The sweep leaves bright points where it strikes.
+  for (int i = 0; i < 4; i++) {
+    if (uSweep[i].y <= 0.0) continue;
+    float off = length(vWorld.xz - uRobotPos[i].xy) - uSweep[i].x;
+    float band = exp(-off * off * 7.0);
+    vec3 q = (fract(vWorld * 3.0) - 0.5) * (1.0 - abs(n)); // flat dots on whichever face this is
+    float spot = 1.0 - smoothstep(0.17, 0.3, length(q));
+    float reach = step(0.001, texture2D(uLit, sampled / GRID + 0.5)[i]);
+    light = screenBlend(light, min(uRobotColor[i] * 1.2, 1.0) * spot * band * uSweep[i].y * reach);
+  }
+
+  // A newly found block is a cloud of points first, then hardens into stone.
+  float fogged = 0.0;
+  if (vFound < 0.999 && uFog < 1.0) fogged = 1.0; // the dark closing in: simply fade
+  else if (vFound < 0.999) {
+    vec3 q = (fract(vWorld * 3.6) - 0.5) * (1.0 - abs(n));
+    float spot = 1.0 - smoothstep(0.0, 0.12, length(q) - vFound * 0.75);
+    float peak = max(lamps.r, max(lamps.g, lamps.b));
+    vec3 tint = peak > 0.0 ? lamps / peak : vec3(0.55, 0.7, 1.0);
+    light = screenBlend(light, tint * spot * (1.0 - vFound));
+    fogged = 1.0;
+  }
+
+  if (uMirror > 0.5) {
+    color *= exp(vWorld.y * 1.6); // the reflection dies with depth
+    light *= exp(vWorld.y * 1.6);
+  }
+  // Stone that has been surveyed stays a readable slate when the light moves on.
+  vec3 memory = (top ? vec3(16.0, 21.0, 32.0) : vec3(9.0, 12.0, 20.0) * smoothstep(0.0, 1.0, vWorld.y)) / 255.0;
+  memory *= uFog * (mottle * 1.3 - 0.3) * (1.0 + vTone * 0.5) * lamp(vWorld.xz);
+  surface(color, vWorld, 1.0, memory, light, uFog < 1.0 ? vFound : mix(vFound * 0.5, 1.0, vFound * vFound), fogged);
 }
 `;
 
@@ -299,9 +460,25 @@ void main() {
     color += EDGE * (stroke * (0.75 + front) + glow * (1.0 + front)) * drawn * uChalk;
   }
 
+  // Robot light pools on the corridor boards, and barely on the table around them.
+  float grit = 0.82 + 0.35 * (noise.y - 0.5) + 0.22 * (fine - 0.5);
+  vec3 lamps = robotLight(vWorld.xz, vWorld.xz, vec3(0.0, 1.0, 0.0));
+  vec3 light = lamps * grit * (isFree ? 0.52 * (1.0 - contact * 0.45) : 0.09);
+  // Ground that has been surveyed keeps a faint slate tone when the light moves on.
+  if (isFree) cloth += vec3(15.0, 21.0, 33.0) / 255.0 * uFog * (1.0 - contact * 0.6) * (0.8 + 0.4 * noise.x);
+  float known = knownAt(vWorld.xz);
+  float board = boardAt(vWorld.xz);
+  if (known < 1.0 && board > 0.0) {
+    // A ragged, wispy shoreline between what is known and what is not.
+    if (known > 0.0) // round off the texel steps along the shore
+      known = (known * 2.0 + knownAt(vWorld.xz + vec2(0.2, 0.13)) + knownAt(vWorld.xz - vec2(0.2, 0.13))) * 0.25;
+    float wisp = mist(vWorld.xz * 1.5);
+    known = smoothstep(0.0, 1.0, known * 1.4 - (wisp - 0.3) * 0.5 * (1.0 - known));
+  }
+
   // Let the mirrored walls show through the polished table, not the matte boards.
   float polish = (isFree || isWall) ? 0.0 : uReflect * (1.0 - smoothstep(0.0, 1.0, rim) * 0.6);
-  surface(color, vWorld, 1.0 - polish, cloth);
+  surface(color, vWorld, 1.0 - polish, cloth, light, known, board * uFog);
 }
 `;
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COLS, ROWS, type Maze } from '../engine/grid';
-import { createCellTexture, createWallMaterial, REFLECTION_LAYER, uniforms, WALL_HEIGHT } from './materials';
+import { createCellTexture, createWallMaterial, GLOW_LAYER, REFLECTION_LAYER, uniforms, WALL_HEIGHT } from './materials';
 
 export interface Cell {
   c: number;
@@ -41,9 +41,9 @@ const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 /** North-east, south-east, south-west, north-west. */
 const DIAGONALS = [[1, -1], [1, 1], [-1, 1], [-1, -1]] as const;
 
-/** What is left once the lights are out, until robots bring their own. */
-const DARK_ROOM = 0.22;
-const DARK_EDGE = 0.2;
+/** What is left once the lights are out: known ground stays readable at 12%. */
+const DARK_ROOM = 0.12;
+const DARK_EDGE = 0.12;
 
 const inside = (c: number, r: number) => c >= 0 && r >= 0 && c < COLS && r < ROWS;
 
@@ -112,9 +112,15 @@ export function createWalls(maze: Maze): Walls {
   mirror.instanceMatrix = mesh.instanceMatrix;
   mirror.scale.y = -1;
   mirror.layers.set(REFLECTION_LAYER); // the stage's camera decides whether it shows
-  mesh.frustumCulled = mirror.frustumCulled = false;
+  // Depth only, on the glow layer: walls hide the glow of what stands behind them.
+  const blind = createWallMaterial();
+  blind.colorWrite = false;
+  const occluder = new THREE.InstancedMesh(geometry, blind, total);
+  occluder.instanceMatrix = mesh.instanceMatrix;
+  occluder.layers.set(GLOW_LAYER);
+  mesh.frustumCulled = mirror.frustumCulled = occluder.frustumCulled = false;
   const object = new THREE.Group();
-  object.add(mesh, mirror);
+  object.add(mesh, mirror, occluder);
 
   /** `from` is how high a block was when it began to break. */
   const moving = new Map<number, { mode: 'drop' | 'smash'; t: number; from: number }>();
@@ -136,11 +142,22 @@ export function createWalls(maze: Maze): Walls {
   };
   const dropLift = (t: number) => DROP_HEIGHT * (1 - clamp(t / DROP_MS / FALL) ** 2);
 
+  /** Which blocks stand; recomputed only after an edit or a landing. */
+  let layout: { falling: string; seen: Uint8Array; drawn: Set<number> } | undefined;
+  const standing = () => {
+    const aloft = [...moving.keys()].filter(airborne);
+    const falling = aloft.join();
+    if (layout?.falling !== falling) {
+      // The floor and the neighbours treat a falling block's cell as still free.
+      const seen = cells.slice();
+      for (const i of aloft) seen[i] = 1;
+      layout = { falling, seen, drawn: new Set(wallCells({ cells: seen }).map(({ c, r }) => r * COLS + c)) };
+    }
+    return layout;
+  };
+
   const write = () => {
-    // The floor and the neighbours treat a falling block's cell as still free.
-    const seen = cells.slice();
-    for (const i of moving.keys()) if (airborne(i)) seen[i] = 1;
-    const drawn = new Set(wallCells({ cells: seen }).map(({ c, r }) => r * COLS + c));
+    const { seen, drawn } = standing();
     const isDrawn = (c: number, r: number) => inside(c, r) && drawn.has(r * COLS + c);
     const isFree = (c: number, r: number) => inside(c, r) && seen[r * COLS + c] === 1;
     let n = 0;
@@ -191,7 +208,7 @@ export function createWalls(maze: Maze): Walls {
       tone.array[n] = hash(i + 4096) - 0.5;
       n++;
     }
-    mesh.count = mirror.count = n;
+    mesh.count = mirror.count = occluder.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     open.needsUpdate = corner.needsUpdate = tone.needsUpdate = true;
     texture.needsUpdate = true;
@@ -238,6 +255,7 @@ export function createWalls(maze: Maze): Walls {
       if (!inside(c, r) || Boolean(cells[r * COLS + c]) !== wall) return;
       const i = r * COLS + c;
       cells[i] = wall ? 0 : 1;
+      layout = undefined;
       const before = moving.get(i);
       moving.delete(i);
       if (mode !== 'instant' && mode === (wall ? 'drop' : 'smash')) {
@@ -267,7 +285,7 @@ export function createWalls(maze: Maze): Walls {
       settle();
       object.removeFromParent();
       // Each mesh frees its instance buffers, then the things they share go.
-      for (const m of [mesh, mirror]) {
+      for (const m of [mesh, mirror, occluder]) {
         m.dispose();
         (m.material as THREE.Material).dispose();
       }
