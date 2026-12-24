@@ -1,0 +1,14 @@
+.DS_Store
+.superpowers/
+.claude/
+Lost in the Dark/
+Smash and Rebuild/
+Text to 3D Motion/
+Explode a Song/
+lab/vendor/
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pth
