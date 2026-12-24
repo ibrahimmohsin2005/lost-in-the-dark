@@ -6,6 +6,9 @@ import type { RobotId } from '../engine/policy';
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import { RACERS } from './racers';
 
+/** Nothing heard for this long while loading: something will not arrive. */
+const QUIET_MS = 45_000;
+
 export interface Model {
   state: 'loading' | 'ready' | 'failed';
   loaded: number; // bytes
@@ -18,11 +21,24 @@ export function createEngine() {
   let spoiled = false;
   let listener: ((message: FromWorker) => void) | undefined;
 
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+
+  /** Gives up on whatever is still loading if the worker says nothing more. */
+  const wait = () => {
+    clearTimeout(quiet);
+    if ([...models.values()].every((m) => m.state !== 'loading')) return;
+    quiet = setTimeout(() => {
+      spoiled = true;
+      for (const [id, model] of models) if (model.state === 'loading') hear({ type: 'failed', robot: id, message: 'nothing heard' });
+    }, QUIET_MS);
+  };
+
   const hear = (message: FromWorker) => {
     if (message.type === 'progress' || message.type === 'ready' || message.type === 'failed') {
       const model = models.get(message.robot)!;
       if (message.type === 'progress') Object.assign(model, { loaded: message.loaded, total: message.total });
       else model.state = message.type;
+      wait();
     }
     listener?.(message);
   };
@@ -33,6 +49,7 @@ export function createEngine() {
     worker?.terminate();
     spoiled = false;
     for (const id of RACERS) models.set(id, { state: 'loading', loaded: 0, total: 0 });
+    wait();
     const lose = (why: unknown) => {
       console.error(why);
       spoiled = true;

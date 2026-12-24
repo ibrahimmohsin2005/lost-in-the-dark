@@ -2,6 +2,7 @@
 import data from '../public/data/gallery.json';
 import { describe, expect, it, vi } from 'vitest';
 import type { Policy } from '../src/engine/policy';
+import { createEngine } from '../src/ui/engine';
 import { createFollower } from '../src/ui/follow';
 import { clock, createCountdown, doing, editWords, percent } from '../src/ui/words';
 import { download } from '../src/worker/download';
@@ -214,5 +215,37 @@ describe('the words on the race screen', () => {
     expect(c.left(10_000, trapped)).toBe(15_000);
     expect(c.left(25_000, trapped)).toBe(0);
     expect(c.left(26_000, [{ status: 'done' }])).toBeNull();
+  });
+});
+
+describe('loading that goes quiet', () => {
+  it('is called off, so the screen can offer to try again', () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let speak!: (e: { data: FromWorker }) => void;
+    vi.stubGlobal('document', { baseURI: 'http://site/' });
+    vi.stubGlobal(
+      'Worker',
+      class {
+        set onmessage(to: typeof speak) {
+          speak = to;
+        }
+        postMessage() {}
+        terminate() {}
+      },
+    );
+    const engine = createEngine();
+    vi.advanceTimersByTime(40_000);
+    speak({ data: { type: 'ready', robot: 'ariadne' } });
+    vi.advanceTimersByTime(40_000);
+    expect(engine.settled()).toBe(false);
+    // Say the WASM never comes: nothing more is heard.
+    vi.advanceTimersByTime(6000);
+    expect(engine.settled()).toBe(true);
+    expect(engine.ready()).toEqual(['ariadne']);
+    expect(engine.failed()).toEqual(['large', 'hdplanner']);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });
