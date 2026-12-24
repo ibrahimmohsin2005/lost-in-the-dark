@@ -467,3 +467,70 @@ describe('a model that stops working', () => {
     vi.useRealTimers();
   });
 });
+
+describe('smashed walls are announced (R28)', () => {
+  /** A 2 x 2 pillar beside the start, and the far corner to walk to. */
+  const pillar = (): [number, number][] => [[6, 2], [7, 2], [6, 3], [7, 3]];
+  const told = (race: Race) => {
+    const { known } = robot(race);
+    return [6, 7, 46, 47].map((d) => known[2 * 40 + d]);
+  };
+  /** An explorer that saw the pillar at the start and is now out of its sight. */
+  const away = async (announce: boolean) => {
+    const race = new Race(openMaze(pillar()), { ariadne: toward([600, 440]) }, { speed: 4, announce });
+    expect(told(race)).toContain(2);
+    await run(race, () => robot(race).x > 250 && robot(race).y > 200);
+    return race;
+  };
+
+  it('tells an explorer far away, which keeps the cells as floor', async () => {
+    const race = await away(true);
+    expect(race.edit('smash', 6, 2)).toEqual({ ok: true, announced: true });
+    expect(told(race)).toEqual([1, 1, 1, 1]);
+    const events = race.drain();
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['edit', 'sense']));
+    // Its map as sent shows the opened cells as the newest thing seen.
+    expect([86, 87, 126, 127].map((i) => robot(race).sensing[i])).toEqual([1, 1, 1, 1]);
+    expect(robot(race).sensing.reduce((n, v) => n + v, 0)).toBe(4);
+  });
+
+  it('is off unless asked for', async () => {
+    const race = await away(false);
+    const before = told(race);
+    expect(race.edit('smash', 6, 2)).toEqual({ ok: true });
+    expect(told(race)).toEqual(before);
+    expect(race.drain().map((e) => e.type)).toEqual(['edit']);
+  });
+
+  it('does not announce a dropped wall', async () => {
+    const race = await away(true);
+    const before = robot(race).known.slice();
+    expect(race.edit('drop', 2, 4)).toEqual({ ok: true });
+    expect(robot(race).known).toEqual(before);
+    expect(race.drain().map((e) => e.type)).toEqual(['edit']);
+  });
+
+  it('says nothing of a smash where nobody has looked', async () => {
+    const race = new Race(openMaze([[30, 20], [31, 20]]), { ariadne: toward([600, 39]) }, { announce: true });
+    race.drain();
+    expect(race.edit('smash', 30, 20)).toEqual({ ok: true, unseen: 'all' });
+    expect(race.drain().map((e) => e.type)).toEqual(['edit']);
+    expect(robot(race).known[20 * 40 + 30]).toBe(0);
+  });
+
+  it('frees a trapped explorer far away that now has a way', async () => {
+    // A passage with a hall at its far end; the explorer starts in the middle.
+    const cells = new Uint8Array(1200);
+    for (let r = 2; r <= 3; r++) cells.fill(1, r * 40 + 2, r * 40 + 31);
+    for (let r = 2; r <= 20; r++) cells.fill(1, r * 40 + 31, r * 40 + 37);
+    const race = new Race({ cells, start: { c: 20, r: 2 } }, { ariadne: toward([0, 39]) }, { speed: 4, announce: true });
+    expect(race.edit('drop', 25, 2)).toMatchObject({ ok: true });
+    await run(race, seen('trapped'), 300);
+    expect(robot(race).status).toBe('trapped');
+    // Well out of sight of the wall it is about to be told of.
+    expect(25 * 16 - robot(race).x).toBeGreaterThan(160);
+    expect(race.edit('smash', 25, 2)).toMatchObject({ ok: true, announced: true });
+    const events = await run(race, seen('arrive'), 100);
+    expect(count(events, 'freed')).toBe(1);
+  });
+});

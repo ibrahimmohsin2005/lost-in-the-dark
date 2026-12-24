@@ -13,7 +13,7 @@ import { COLS, startPx, type Maze } from './grid';
 import { WIDTH } from './pixels';
 import { bestMove, type Policy, type RobotId } from './policy';
 import {
-  EXPLORED_LEFT, Explorer, inEditRange, tooClose, waitingEnd, World,
+  EXPLORED_LEFT, Explorer, inEditRange, tooClose, waitingEnd, WALL_CELL, World,
   type EditKind, type EndReason, type Plan, type Point,
 } from './world';
 
@@ -29,7 +29,8 @@ export type Status = 'ok' | 'stuck' | 'trapped' | 'done';
 /** 'error': its model stopped working, and it takes no further part. */
 export type RaceEnd = EndReason | 'error';
 /** `unseen`: how much of the block no explorer had ever seen, if any. */
-export type EditResult = { ok: true; unseen?: 'all' | 'part' } | { ok: false; why: 'robot' | 'border' | 'nothing' | 'over' };
+/** `announced`: a smashed wall every explorer still racing has been told of. */
+export type EditResult = { ok: true; unseen?: 'all' | 'part'; announced?: true } | { ok: false; why: 'robot' | 'border' | 'nothing' | 'over' };
 
 interface Spot { x: number; y: number }
 
@@ -138,11 +139,14 @@ export class Race {
   onDecision?: (id: RobotId, ms: number) => void;
   private t = 0;
   private closed = false;
+  /** R28, for the live race only: smashed walls the screen shows are told to the explorers. */
+  private readonly announce: boolean;
   private busy = false;
   private events: RaceEvent[] = [];
   private readonly timeoutMs: number;
 
-  constructor(maze: Maze, policies: Partial<Record<RobotId, Policy>>, { speed = 1, timeoutMs = TIMEOUT } = {}) {
+  constructor(maze: Maze, policies: Partial<Record<RobotId, Policy>>, { speed = 1, timeoutMs = TIMEOUT, announce = false } = {}) {
+    this.announce = announce;
     this.speed = speed;
     this.timeoutMs = timeoutMs;
     this.world = new World(maze);
@@ -389,7 +393,8 @@ export class Race {
    * Drop or smash the 2 x 2 cells with top-left cell (c, r). Only an explorer that
    * can see the difference from where it is reacts: to the rest, and so to the
    * screen, an edit where nobody has looked is the same whether or not it changed
-   * anything.
+   * anything. A smashed wall that was on screen is also told to all of them, if
+   * the race announces: a dropped one they must find.
    */
   edit(kind: EditKind, c: number, r: number): EditResult {
     if (this.closed) return { ok: false, why: 'over' };
@@ -401,6 +406,9 @@ export class Race {
     const unseen = cells.filter((i) => this.runners.every((u) => u.explorer.belief.cells[i] === 0));
     const racing = this.runners.filter((runner) => runner.mode !== 'done');
     const before = racing.map((runner) => runner.explorer.sight(this.world, pixel(runner)));
+    // Walls on screen that this smash opens: cells someone has seen, and takes for wall or is.
+    const opened = !this.announce || kind !== 'smash' || !racing.length ? [] : cells.filter((i) =>
+      !unseen.includes(i) && (this.world.isWallCell(i) || this.runners.some((u) => u.explorer.belief.cells[i] === WALL_CELL)));
     // Saying that nothing changed would tell what lies where nobody has looked.
     if (!this.world.edit(kind, c, r) && !unseen.length) return { ok: false, why: 'nothing' };
     this.emit({ t: this.t, type: 'edit', kind, c, r });
@@ -418,7 +426,19 @@ export class Race {
       // Seen or not, nobody walks into a wall.
       if (runner.mode === 'move') this.referee(runner);
     });
-    return { ok: true, ...(unseen.length && { unseen: unseen.length === cells.length ? ('all' as const) : ('part' as const) }) };
+    for (const runner of opened.length ? racing : []) {
+      const { belief } = runner.explorer;
+      // What it is told is the newest thing it knows, as if just seen.
+      belief.lit.fill(0);
+      for (const i of opened) {
+        belief.open(i);
+        belief.lit[i] = 1;
+      }
+      runner.changes++;
+      this.sensed(runner);
+      if (runner.mode === 'wait') runner.mode = 'decide';
+    }
+    return { ok: true, ...(opened.length && { announced: true as const }), ...(unseen.length && { unseen: unseen.length === cells.length ? ('all' as const) : ('part' as const) }) };
   }
 
   /** What happened since the last tick, for an edit made while none is running. */

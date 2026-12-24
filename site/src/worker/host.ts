@@ -161,7 +161,7 @@ export function createHost(deps: HostDeps) {
       if (message.type === 'start') {
         try {
           const racing = message.ids ? Object.fromEntries(message.ids.map((id) => [id, policies[id]])) : policies;
-          const race = new Race(decode(message.code), racing, { speed: message.speed });
+          const race = new Race(decode(message.code), racing, { speed: message.speed, announce: true });
           const s: Session = { number: message.race, race, pace: createPace(), paused: true, last: 0, running: false, beating: false, timings: {} };
           race.onDecision = (id, ms) => {
             const t = (s.timings[id] ??= { count: 0, total: 0, worst: 0 });

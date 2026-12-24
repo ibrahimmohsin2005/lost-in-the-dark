@@ -92,7 +92,7 @@ export async function changedRace(
     },
     choose: (g) => policy.choose(g),
   }]));
-  const race = new Race(maze, hooked, { speed });
+  const race = new Race(maze, hooked, { speed, announce: true });
 
   const last = new Map<RobotId, Spot>();
   const heading = new Map<RobotId, { from: Spot; to: Spot }>(); // the segment each is on

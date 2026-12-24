@@ -295,6 +295,7 @@ describe('the words on the race screen', () => {
     expect(percent(1)).toBe('100%');
     expect(doing('HDPlanner', 'done', 'error')).toEqual({ words: 'HDPlanner stopped working', alarm: true });
     expect(doing('x', 'trapped', null).alarm).toBe(true);
+    expect(editWords('smash', { ok: true, announced: true })).toBe('Wall smashed. The explorers know.');
     expect(editWords('drop', { ok: false, why: 'robot' })).toBe('Too close to an explorer.');
     // Nothing is claimed about ground nobody has seen.
     expect(editWords('drop', { ok: true, unseen: 'all' })).toBe("Done. You'll see it when an explorer gets there.");

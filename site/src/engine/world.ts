@@ -87,6 +87,11 @@ export class World {
     return changed;
   }
 
+  /** Whether cell `i` is wall now; edits and mazes are whole cells. */
+  isWallCell(i: number): boolean {
+    return this.pixels[Math.floor(i / COLS) * CELL * WIDTH + (i % COLS) * CELL] === WALL_PX;
+  }
+
   /** Makes cell `i` here what it is in `other`; true if that changed anything. */
   copyCell(other: World, i: number): boolean {
     const x = (i % COLS) * CELL;
@@ -268,6 +273,13 @@ export class Belief {
       }
     }
     return changed;
+  }
+
+  /** Told that cell `i` has been opened: it knows it as floor, without having looked. */
+  open(i: number): void {
+    const x = (i % COLS) * CELL;
+    for (let y = Math.floor(i / COLS) * CELL, end = y + CELL; y < end; y++) this.grid.fill(FREE_PX, y * WIDTH + x, y * WIDTH + x + CELL);
+    this.cells[i] = FLOOR_CELL;
   }
 
   /** Feel the wall that stopped a move from a to b (both inside the map). */
