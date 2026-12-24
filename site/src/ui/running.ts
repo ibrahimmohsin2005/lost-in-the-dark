@@ -155,7 +155,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     if (next.done) over = true;
     if (over || left === null) hud.say(intro > 0 ? 'The explorers are setting out…' : '');
     else {
-      hud.say(`Everyone still racing is trapped. Smash a wall to free them: the race ends in ${Math.ceil(left / 1000)}.`);
+      hud.say(`Everyone still racing is trapped. Smash a wall near them: the race ends in ${Math.ceil(left / 1000)}.`);
       if (left === 0) engine.post({ type: 'finish' });
     }
   };
@@ -207,6 +207,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
 
   const debug: Record<string, unknown> = {
     truth,
+    known: dungeon.fog.known,
     drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
     screenOf: picker.screenOf,
     breakModel: (robot: RobotId) => engine.post({ type: 'break', robot }),
@@ -227,6 +228,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
         dungeon.robots[i]!.setPose(at.x, at.y, runner.heading);
       }
       dungeon.update(dt);
+      // Where the figures now stand, for the tests that watch every frame.
+      if (import.meta.env.DEV) (debug.sample as (() => void) | undefined)?.();
       if (noteLeft > 0 && (noteLeft -= dt) <= 0) hud.note(tool ? `Click a spot in the maze to ${tool} a wall.` : '');
       if (frame && intro > 0 && (intro -= dt) <= 0) {
         hud.say('');

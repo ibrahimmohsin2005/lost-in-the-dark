@@ -83,7 +83,7 @@ test('Surprise me holds up one map of the chosen level, to race or edit', async 
   await expect(badge(page)).toContainText('Medium #');
 });
 
-test('Hard #81: carve a copy, reset it, and hand it to the race, which says it is not connected', async ({ page }) => {
+test('Hard #81: carve a copy, reset it, and race it', async ({ page }) => {
   const errors = watch(page);
   await edit(page, 81);
   await expect(badge(page)).toHaveText('Hard #81');
@@ -99,10 +99,11 @@ test('Hard #81: carve a copy, reset it, and hand it to the race, which says it i
   expect(await code(page)).toBe(carved);
 
   await button(page, 'Race!').click();
-  await expect(page.getByText('Race not connected yet')).toBeVisible();
-  await expect(page.locator('.tag')).toHaveCount(4);
+  await expect(page.getByTestId('maze-name')).toHaveText('Custom, based on Hard #81');
+  await page.waitForFunction(() => window.raceDebug?.frame?.t > 0, undefined, { timeout: 60_000 });
+  await expect(page.locator('.tag')).toHaveCount(3);
   await expect(page.locator('.editor')).toHaveCount(0);
-  await button(page, '◀ Back to the board').click();
+  await button(page, 'Edit maze').click();
   await boardUp(page);
   expect(await code(page)).toBe(carved);
   // The gallery's own maze is untouched.
@@ -429,8 +430,8 @@ test('going between the screens leaves nothing behind in the scene', async ({ pa
   await edit(page, 81);
   const round = async () => {
     await button(page, 'Race!').click();
-    await expect(page.getByText('Race not connected yet')).toBeVisible();
-    await button(page, 'All maps').click();
+    await page.waitForFunction(() => window.raceDebug?.frame?.t > 0, undefined, { timeout: 60_000 });
+    await button(page, '◀ All maps').click();
     await onCard(page, 81, 'Edit').click();
     await boardUp(page);
     await page.waitForTimeout(400);
@@ -460,7 +461,7 @@ test('going between the screens leaves nothing behind in the scene', async ({ pa
   const fresh = await listeners();
   for (let i = 0; i < 3; i++) {
     await button(page, 'Race!').click();
-    await button(page, '\u25c0 Back to the board').click();
+    await button(page, 'Edit maze').click();
     await boardUp(page);
   }
   expect(await listeners()).toEqual(fresh);

@@ -27,6 +27,7 @@ export function createHud(name: string, actions: HudActions) {
     'header',
     { class: 'race-bar' },
     button('◀ All maps', 'btn', actions.maps),
+    button('Edit maze', 'btn', actions.edit),
     el('h2', { 'data-testid': 'maze-name' }, name),
     time,
   );
