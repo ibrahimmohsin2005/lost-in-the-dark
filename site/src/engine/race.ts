@@ -149,8 +149,11 @@ export class Race {
   private readonly startRegion: Int32Array; // as the maze was drawn
   private main = 0; // the region to be explored, by its number in world.regions()
   private mainSize = 0; // its pixels
-  /** Told how long each decision took, its graph and its network together. */
-  onDecision?: (id: RobotId, ms: number) => void;
+  /**
+   * Told how long each decision took, its graph and its network together, and
+   * whether it was used: not if the maze changed under it.
+   */
+  onDecision?: (id: RobotId, ms: number, used: boolean) => void;
   private t = 0;
   private closed = false;
   /** R28, for the live race only: smashed walls the screen shows are told to the explorers. */
@@ -214,6 +217,8 @@ export class Race {
   }
 
   private measure(runner: Runner): void {
+    // Its race is over: what it had then is what it is judged by.
+    if (runner.mode === 'done') return;
     const unseen = this.told.unseenIn(this.main, runner.explorer.belief);
     runner.share = this.mainSize ? 1 - unseen / this.mainSize : 0;
     const { distance } = runner.explorer;
@@ -344,7 +349,7 @@ export class Race {
     const from = performance.now();
     const plan = await this.plan(runner);
     // Only where its network had a move to choose: a wait costs it nothing.
-    if (plan && !plan.waiting) this.onDecision?.(id, performance.now() - from);
+    if (plan && !plan.waiting) this.onDecision?.(id, performance.now() - from, changes === runner.changes);
     if (!plan) return this.end(runner, 'error');
     // It saw the maze change meanwhile: decide again with what it now knows.
     if (changes !== runner.changes) return;

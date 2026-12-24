@@ -8,6 +8,9 @@ export const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.f
 /** Whole per cent, rounded down: 100 only when nothing is left. */
 export const percent = (share: number) => `${Math.floor(share * 100 + 1e-6)}%`;
 
+/** To one decimal, rounded down, for figures set side by side. */
+export const tenths = (share: number) => (share >= 1 ? '100%' : `${(Math.floor(share * 1000 + 1e-6) / 10).toFixed(1)}%`);
+
 export const squares = (px: number) => {
   const n = Math.round(px / CELL);
   return `${n} ${n === 1 ? 'square' : 'squares'}`;
@@ -91,6 +94,6 @@ export function verdict(ranked: readonly { name: string; end: RaceEnd | null; di
   const going = ranked.filter((r) => !r.end);
   if (!first) return going.length ? 'Race ended early: nobody had mapped the whole maze' : 'Nobody mapped the whole maze';
   if (second && second.distance === first.distance) return `${first.name} and ${second.name} tie: the same walking`;
-  if (going.some((r) => r.distance < first.distance)) return `${first.name} mapped it first; the race ended before the others finished`;
+  if (going.some((r) => r.distance < first.distance)) return `${first.name} mapped it; the race ended before the others finished`;
   return `${first.name} mapped it with the least walking`;
 }

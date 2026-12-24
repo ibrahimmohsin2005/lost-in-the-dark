@@ -44,8 +44,11 @@ export interface Frame {
   rate: number;
 }
 
-/** Milliseconds spent on each explorer's decisions so far. */
-export type Timings = Partial<Record<RobotId, { count: number; total: number; worst: number }>>;
+/**
+ * Milliseconds spent on each explorer's decisions so far: `count` were worked
+ * out, `acted` of them used.
+ */
+export type Timings = Partial<Record<RobotId, { count: number; acted: number; total: number; worst: number }>>;
 
 export type FromWorker =
   | { type: 'progress'; robot: RobotId; loaded: number; total: number }

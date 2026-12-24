@@ -588,3 +588,45 @@ describe('the record of a race', () => {
     expect(decisions).toBeGreaterThan(0);
   });
 });
+
+describe('once an explorer has ended', () => {
+  it('its figures stay as they were, whatever is smashed afterwards', async () => {
+    // A small room, and a hall sealed off beside it, never part of what was to be explored.
+    const cells = new Uint8Array(1200);
+    for (let r = 2; r <= 3; r++) cells.fill(1, r * 40 + 2, r * 40 + 6);
+    for (let r = 2; r <= 20; r++) cells.fill(1, r * 40 + 7, r * 40 + 30);
+    const race = new Race({ cells, start: { c: 3, r: 2 } }, { ariadne: toward([600, 39]) });
+    await run(race, seen('done'), 100);
+    const figures = () => {
+      const { share, curve, at90, distance, finishedAt, area, end } = robot(race);
+      return { share, curve, at90, distance, finishedAt, area, end };
+    };
+    const before = figures();
+    expect(before.end).toBe('explored');
+    expect(race.edit('smash', 6, 2)).toMatchObject({ ok: true });
+    await race.tick(100);
+    expect(figures()).toEqual(before);
+  });
+});
+
+describe('counting decisions', () => {
+  it('says which were thrown away because the maze changed under them', async () => {
+    let answer = () => {};
+    const slow: Policy = {
+      ...stub(() => 0),
+      scores: (g) => new Promise((resolve) => (answer = () => resolve(Float32Array.from(g.neighbours, (_, i) => -i)))),
+    };
+    const race = new Race(openMaze(), { ariadne: slow });
+    const acted: boolean[] = [];
+    race.onDecision = (_, __, used) => acted.push(used);
+    const ticking = race.tick(1);
+    await Promise.resolve();
+    expect(race.edit('drop', 5, 2)).toEqual({ ok: true }); // in its sight
+    for (let i = 0; i < 4; i++) {
+      answer();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await ticking;
+    expect(acted).toEqual([false, true]);
+  });
+});

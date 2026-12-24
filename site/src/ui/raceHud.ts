@@ -6,7 +6,7 @@ import type { Runner } from '../worker/protocol';
 import { button, el } from './dom';
 import { RACERS } from './racers';
 import type { Timings } from '../worker/protocol';
-import { createStats } from './stats';
+import { createStats, ONE_RACE } from './stats';
 import { clock, doing, ending, percent, squares, verdict } from './words';
 
 export const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -37,6 +37,7 @@ export function createHud(name: string, actions: HudActions) {
   const cards = new Map(
     RACERS.map((id) => {
       const share = el('b', { class: 'share' }, '0%');
+      const of = el('span', { class: 'of' }, 'of the maze explored');
       const fill = el('i', {});
       const walked = el('span', { class: 'walked' }, '');
       const state = el('span', { class: 'state' }, '');
@@ -46,14 +47,14 @@ export function createHud(name: string, actions: HudActions) {
           { class: 'runner', 'data-testid': `runner-${id}` },
           el('h3', {}, ROBOT_NAMES[id]),
           share,
-          el('span', { class: 'of' }, 'of the maze explored'),
+          of,
           el('span', { class: 'meter' }, fill),
           walked,
           state,
         ),
         id,
       );
-      return [id, { card, share, fill, walked, state }];
+      return [id, { card, share, of, fill, walked, state }];
     }),
   );
 
@@ -128,7 +129,9 @@ export function createHud(name: string, actions: HudActions) {
     runner(r: Runner) {
       const c = cards.get(r.id)!;
       const { words, alarm } = doing(ROBOT_NAMES[r.id], r.status, r.end, r.waiting);
-      c.share.textContent = percent(r.share);
+      c.share.textContent = r.end === 'explored' ? 'Complete' : percent(r.share);
+      c.share.classList.toggle('complete', r.end === 'explored'); // a word, not a number
+      c.of.textContent = r.end === 'explored' ? 'the maze explored' : 'of the maze explored';
       c.fill.style.width = percent(r.share);
       c.walked.textContent = `Walked ${squares(r.distance)}`;
       c.state.textContent = words;
@@ -147,7 +150,7 @@ export function createHud(name: string, actions: HudActions) {
                 'li',
                 { 'data-robot': r.id },
                 el('h3', {}, ROBOT_NAMES[r.id]),
-                el('span', { class: 'big' }, `${percent(r.share)} explored`),
+                el('span', { class: 'big' }, r.end === 'explored' ? 'Complete' : `${percent(r.share)} explored`),
                 el('span', { class: 'big' }, `${squares(r.distance)} walked`),
                 el('span', { class: 'big' }, r.finishedAt === null ? 'not finished' : `in ${clock(r.finishedAt)}`),
                 el('span', { class: 'state' }, r.end === 'error' ? `${ROBOT_NAMES[r.id]} stopped working` : ending(r.end)),
@@ -162,12 +165,15 @@ export function createHud(name: string, actions: HudActions) {
       const more = button('Full stats', 'btn big', () => {
         stats.hidden = !stats.hidden;
         summary.toggleAttribute('hidden', !stats.hidden);
+        once.hidden = !stats.hidden; // the stats say it in their own note
         more.textContent = stats.hidden ? 'Full stats' : 'Summary';
         over.classList.toggle('wide', !stats.hidden);
       });
+      const once = el('p', { class: 'one-race' }, ONE_RACE);
       show(
         title,
         summary,
+        once,
         stats,
         el(
           'div',

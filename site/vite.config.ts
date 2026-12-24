@@ -1,13 +1,14 @@
 import { statSync } from 'node:fs';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { RACERS } from './src/ui/racers';
 
 // The sizes of the large files the site fetches. A server that compresses them
 // gives only the size of what it sends, which is no measure of what arrives.
 const size = (path: string) => statSync(new URL(path, import.meta.url)).size;
 const sizes = {
   runtime: size('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm'),
-  ...Object.fromEntries(['ariadne', 'large', 'hdplanner'].map((id) => [id, size(`public/models/${id}.onnx`)])),
+  ...Object.fromEntries(RACERS.map((id) => [id, size(`public/models/${id}.onnx`)])),
 };
 
 export default defineConfig({

@@ -7,7 +7,7 @@ import type { EditKind } from '../src/engine/world';
 import { createEngine } from '../src/ui/engine';
 import { createFollower } from '../src/ui/follow';
 import { statRows } from '../src/ui/stats';
-import { clock, createCountdown, doing, editWords, percent, verdict } from '../src/ui/words';
+import { clock, createCountdown, doing, editWords, percent, tenths, verdict } from '../src/ui/words';
 import type { Runner } from '../src/worker/protocol';
 import { download } from '../src/worker/download';
 import { createHost, type HostDeps } from '../src/worker/host';
@@ -396,8 +396,17 @@ describe('the title of the result', () => {
     expect(verdict([r('A', 'explored', 100), r('B', 'explored', 120), r('C', 'stuck', 30)])).toBe('A mapped it with the least walking');
     expect(verdict([r('A', 'stuck', 100), r('B', 'stuck', 120)])).toBe('Nobody mapped the whole maze');
     expect(verdict([r('A', null, 100), r('B', 'stuck', 120)])).toBe('Race ended early: nobody had mapped the whole maze');
-    expect(verdict([r('A', 'explored', 100), r('B', null, 40)])).toContain('before the others finished');
+    expect(verdict([r('A', 'explored', 100), r('B', null, 40)])).toBe('A mapped it; the race ended before the others finished');
     expect(verdict([r('A', 'explored', 100), r('B', 'explored', 100)])).toBe('A and B tie: the same walking');
+  });
+});
+
+describe('how much is mapped', () => {
+  it('is told to one decimal, rounded down, with 100 only when nothing is left', () => {
+    expect(tenths(0.9969)).toBe('99.6%');
+    expect(tenths(1 - 1 / 300_000)).toBe('99.9%');
+    expect(tenths(0.35)).toBe('35.0%');
+    expect(tenths(1)).toBe('100%');
   });
 });
 
@@ -407,17 +416,17 @@ describe('the statistics of a race', () => {
   }) as unknown as Runner;
   const rows = () => statRows(
     [runner('ariadne', {}), runner('large', { share: 0.5, distance: 320, area: 256 * 200, finishedAt: null, at90: null, turnedBack: 0, end: 'stuck' })],
-    { ariadne: { count: 40, total: 500, worst: 30 }, large: { count: 10, total: 100, worst: 20 } },
+    { ariadne: { count: 40, acted: 37, total: 500, worst: 30 }, large: { count: 10, acted: 10, total: 100, worst: 20 } },
   );
   const row = (label: string) => rows().find((r) => r.label === label)!;
 
   it('reads every value from the race', () => {
-    expect(row('Maze mapped').values).toEqual(['100%', '50%']);
+    expect(row('Maze mapped').values).toEqual(['100%', '50.0%']);
     expect(row('Squares walked').values).toEqual(['100', '20']);
     expect(row('Time to finish').values).toEqual(['1:05', 'not finished']);
     expect(row('Floor mapped per square walked').values).toEqual(['5.0', '10.0']);
     expect(row('Squares walked to reach 90%').values).toEqual(['75', 'not reached']);
-    expect(row('Decisions made').values).toEqual(['40', '10']);
+    expect(row('Decisions made').values).toEqual(['37', '10']);
     expect(row('Time per decision').values).toEqual(['13 ms', '10 ms']);
     expect(row('Turned back by a dropped wall').values).toEqual(['2', '0']);
   });

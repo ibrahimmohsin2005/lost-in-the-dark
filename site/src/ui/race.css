@@ -100,6 +100,9 @@
   font: 900 clamp(34px, 2.7vw, 50px) var(--head);
   font-variant-numeric: tabular-nums;
 }
+.runner .share.complete {
+  font-size: clamp(22px, 1.6vw, 30px);
+}
 .runner .of {
   font-size: clamp(16px, 1vw, 19px);
   font-weight: 700;
@@ -371,6 +374,11 @@
 .race-card p.stats-note {
   margin: 8px 0 0;
   font-size: clamp(15px, 1.05vw, 19px);
+}
+
+.race-card p.one-race {
+  margin: 10px 0 0;
+  font-size: 16px;
 }
 
 /* Waiting for the networks. */

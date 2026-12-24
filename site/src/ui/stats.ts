@@ -7,7 +7,9 @@ import { CELL } from '../engine/grid';
 import { ROBOT_COLOURS, ROBOT_NAMES, type RobotId } from '../scene/robots';
 import type { Runner, Timings } from '../worker/protocol';
 import { el } from './dom';
-import { clock, percent } from './words';
+import { clock, percent, tenths } from './words';
+
+export const ONE_RACE = 'One race on one maze, not the paper benchmark.';
 
 export interface StatRow {
   label: string;
@@ -28,13 +30,13 @@ export function statRows(runners: readonly Runner[], timings: Timings): StatRow[
   const squares = (px: number) => String(Math.round(px / CELL));
   const finished = (r: Runner) => r.end === 'explored';
   const rows = [
-    row('Maze mapped', (r) => r.share, percent, 1),
+    row('Maze mapped', (r) => r.share, tenths, 1),
     // A short walk that left the maze unmapped is no good walk.
     row('Squares walked', (r) => r.distance, squares, -1),
     row('Time to finish', (r) => r.finishedAt, clock, -1, 'not finished'),
     row('Floor mapped per square walked', (r) => (r.distance ? r.area / (CELL * CELL) / (r.distance / CELL) : null), (v) => v.toFixed(1), 1),
     row('Squares walked to reach 90%', (r) => r.at90, squares, -1, 'not reached'),
-    row('Decisions made', (r) => timings[r.id]?.count ?? 0, String, 0),
+    row('Decisions made', (r) => timings[r.id]?.acted ?? 0, String, 0),
     row('Time per decision', (r) => { const t = timings[r.id]; return t?.count ? t.total / t.count : null; }, (v) => `${Math.round(v)} ms`, -1),
     row('Turned back by a dropped wall', (r) => r.turnedBack, String, 0),
   ];
@@ -98,7 +100,7 @@ function chart(runners: readonly Runner[]) {
     const said = runners.map((r) => {
       // Where it had got by then, or where it stopped.
       const passed = r.curve.filter(([d]) => d / CELL <= squares + 1e-9).at(-1) ?? r.curve[0]!;
-      return `${ROBOT_NAMES[r.id]} ${percent(passed[1])}`;
+      return `${ROBOT_NAMES[r.id]} ${tenths(passed[1])}`;
     });
     read.textContent = `${Math.round(squares)} squares walked: ${said.join(' · ')}`;
   };
@@ -122,11 +124,22 @@ export function createStats(runners: readonly Runner[], timings: Timings, edits:
         el('td', row.best[i] ? { class: 'best', title: 'Best' } : {}, v))),
     )),
   );
-  const changed = edits ? `The maze was changed ${edits} ${edits === 1 ? 'time' : 'times'} during this race.` : 'The maze was not changed during this race.';
+  // Every use of the tools counts, so as not to tell which did anything.
+  const used = edits
+    ? `The audience used the wall tools ${edits === 1 ? 'once' : `${edits} times`} in this race.`
+    : 'The audience did not touch the walls in this race.';
+  const fell = runners.some((r) => r.curve.some((p, i) => i > 0 && p[1] < r.curve[i - 1]![1] - 1e-9));
+  const notes = [
+    '★ best in its row.',
+    'Complete means less than about one square is still unseen.',
+    ...(fell ? ['A line falls where a change to the walls made the maze to explore bigger.'] : []),
+    ONE_RACE,
+    used,
+  ];
   return el(
     'div',
     { class: 'full-stats' },
     el('div', { class: 'stats-pair' }, table, chart(runners)),
-    el('p', { class: 'stats-note' }, `★ best in its row. One race on one maze, not the paper benchmark. ${changed}`),
+    el('p', { class: 'stats-note' }, notes.join(' ')),
   );
 }
