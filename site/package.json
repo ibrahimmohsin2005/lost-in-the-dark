@@ -4,20 +4,24 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "assets": "node scripts/copy-assets.mjs",
-    "predev": "npm run assets",
     "dev": "vite",
-    "prebuild": "npm run assets",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "e2e": "playwright test",
+    "assets": "node scripts/copy-assets.mjs",
+    "predev": "npm run assets",
+    "prebuild": "npm run assets",
     "test:crossings": "vitest run -c vitest.crossings.config.ts"
   },
   "dependencies": {
+    "@fontsource/alegreya": "5.3.1",
+    "@fontsource/cinzel": "5.3.1",
     "onnxruntime-web": "1.31.1",
     "three": "0.188.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "@types/three": "0.188.0",
     "typescript": "7.1.2",

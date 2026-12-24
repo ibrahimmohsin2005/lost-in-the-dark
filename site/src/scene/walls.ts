@@ -1,0 +1,269 @@
+/**
+ * The masonry, rock and props of everything known, rebuilt as more is found or
+ * walls change. A rebuild is spread over two frames: laid stone and props first,
+ * then the rock. What is new dissolves in; rock that changes shape dissolves over.
+ */
+import * as THREE from 'three';
+import { COLS, ROWS } from '../engine/grid';
+import type { Assets } from '../dungeon/assets';
+import { blankKnown, FLOOR, inside, UNKNOWN, WALL, type Known } from '../dungeon/known';
+import { layout, type Layout } from '../dungeon/layout';
+import { createMasonry, type Leaving } from '../dungeon/masonry';
+import { createProps } from '../dungeon/props';
+import { cellRock, COVER, rockPlan, ruins, type RockPlan, type Ruins, type Solid } from '../dungeon/rock';
+import { uniforms } from '../dungeon/shade';
+import { createStory } from '../dungeon/story';
+
+/** `drop` and `smash` will fall and break; until then every change is shown the same way. */
+export type SetMode = 'drop' | 'smash' | 'instant';
+
+export interface Walls {
+  object: THREE.Group;
+  /** What stands now. */
+  readonly plan: Layout;
+  /** The knowledge it was built from. */
+  readonly built: Known;
+  /** Build for this knowledge, over the next calls of `step`. */
+  setKnown(known: Known): void;
+  /** A known cell becomes wall or floor. An unknown one is left to be discovered. */
+  setCell(c: number, r: number, wall: boolean, mode: SetMode): void;
+  /** Does one stage of a waiting rebuild; true when it has just finished one. */
+  step(): boolean;
+  /** Advances the fading; dt is in seconds. */
+  update(dt: number): void;
+  /** Fades everything known in from nothing. */
+  rise(): Promise<void>;
+  /** Finishes any rebuild and fading at once. */
+  settle(): void;
+  dispose(): void;
+}
+
+const FADE_S = 0.45;
+
+/** How bright the cover lies at a spot; the shader does the same sum. */
+function coverShade(field: Float32Array, x: number, z: number) {
+  const u = x + COLS / 2 - 0.5;
+  const v = z + ROWS / 2 - 0.5;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const read = (k: number) => {
+    const d = (c: number, r: number) => field[(Math.min(ROWS - 1, Math.max(0, r)) * COLS + Math.min(COLS - 1, Math.max(0, c))) * 2 + k]!;
+    const top = d(i, j) * (i + 1 - u) + d(i + 1, j) * (u - i);
+    const bottom = d(i, j + 1) * (i + 1 - u) + d(i + 1, j + 1) * (u - i);
+    return top * (j + 1 - v) + bottom * (v - j);
+  };
+  const unit = (a: number) => Math.max(0, Math.min(1, a));
+  return unit((3.6 - read(0)) / 2.6) * unit((read(1) - 0.9) / 1.3);
+}
+
+/** A cover cell as it last looked, its shading painted on. */
+function dimmed(cell: number, field: Float32Array): Solid {
+  const solid = cellRock(cell, COVER);
+  const colours = solid.colours.slice();
+  for (let i = 0; i < colours.length; i += 3) {
+    const k = coverShade(field, solid.positions[i]!, solid.positions[i + 2]!);
+    for (let n = 0; n < 3; n++) colours[i + n]! *= k;
+  }
+  return { ...solid, colours };
+}
+
+const trimOf = (plan: RockPlan, cell: number) => {
+  const trim = plan.rock.get(cell);
+  return trim ? `${trim.top}:${trim.inset}` : plan.cover.has(cell) ? 'cover' : '';
+};
+
+/** Cells whose rock or cover is not what it was. */
+export function changedRock(before: RockPlan, after: RockPlan): Set<number> {
+  const out = new Set<number>();
+  for (let cell = 0; cell < COLS * ROWS; cell++) if (trimOf(before, cell) !== trimOf(after, cell)) out.add(cell);
+  return out;
+}
+
+/** Where walls are, blurred, for the shade and grime at their feet. */
+function createWallBlur() {
+  const S = 8;
+  const sharp = typeof document === 'undefined' ? undefined : document.createElement('canvas');
+  const soft = typeof document === 'undefined' ? undefined : document.createElement('canvas');
+  for (const c of [sharp, soft]) if (c) [c.width, c.height] = [COLS * S, ROWS * S];
+  const texture = soft ? new THREE.CanvasTexture(soft) : new THREE.Texture();
+  texture.flipY = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return {
+    texture,
+    paint(known: Known) {
+      if (!sharp || !soft) return;
+      const s = sharp.getContext('2d')!;
+      s.fillStyle = '#000';
+      s.fillRect(0, 0, sharp.width, sharp.height);
+      s.fillStyle = '#fff';
+      known.forEach((v, i) => {
+        if (v === WALL) s.fillRect((i % COLS) * S, Math.floor(i / COLS) * S, S, S);
+      });
+      const g = soft.getContext('2d')!;
+      g.filter = `blur(${S * 0.3}px)`;
+      g.drawImage(sharp, 0, 0);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+/** `heard` is told of every change made by hand, so the knowledge can remember it. */
+export function createWalls(assets: Assets, heard: (c: number, r: number, wall: boolean) => void = () => {}): Walls {
+  const masonry = createMasonry(assets);
+  const props = createProps(assets);
+  const story = createStory(assets);
+  const object = new THREE.Group();
+  object.add(masonry.object, props.object, story.object);
+
+  const blur = createWallBlur();
+  uniforms.uWallBlur.value = blur.texture;
+  // Per cell: how far its things, and its rock, have faded in.
+  const mask = new THREE.DataTexture(new Uint8Array(COLS * ROWS * 2), COLS, ROWS, THREE.RGFormat);
+  uniforms.uCellMask.value = mask;
+  const things = new Float32Array(COLS * ROWS).fill(1);
+  const stone = new Float32Array(COLS * ROWS).fill(1);
+  const writeMask = () => {
+    const data = mask.image.data as Uint8Array;
+    for (let i = 0; i < things.length; i++) {
+      data[i * 2] = things[i]! * 255;
+      data[i * 2 + 1] = stone[i]! * 255;
+    }
+    mask.needsUpdate = true;
+  };
+
+  const wanted = blankKnown();
+  const built = blankKnown();
+  let plan: Layout;
+  let fallen: Ruins;
+  let rock = rockPlan(blankKnown());
+  let stage = 0;
+  let fading = false;
+  let risen: (() => void) | undefined;
+  const leaving = new Map<number, Leaving>();
+
+  const stones = () => {
+    for (let i = 0; i < built.length; i++)
+      if (built[i] === UNKNOWN && wanted[i] !== UNKNOWN) {
+        things[i] = 0;
+        fading = true;
+      }
+    built.set(wanted);
+    plan = layout(built, plan);
+    fallen = ruins(built, fallen);
+    masonry.stones(plan, fallen, built);
+    props.set(plan, fallen);
+    story.set(plan);
+    writeMask();
+  };
+
+  const cut = () => {
+    const next = rockPlan(built);
+    let left = false;
+    for (const cell of changedRock(rock, next)) {
+      const before = rock.rock.get(cell);
+      const covered = rock.cover.has(cell);
+      // New cover rises with the darkness easing; only changed or replaced rock dissolves.
+      if (!before && !covered) {
+        if (!next.rock.has(cell)) continue;
+      } else {
+        leaving.set(cell, before ? { rock: cellRock(cell, before) } : { cover: dimmed(cell, rock.field) });
+        left = true;
+      }
+      stone[cell] = 0;
+      fading = true;
+    }
+    rock = next;
+    masonry.rock(rock);
+    if (left) masonry.leaving(leaving);
+    blur.paint(built);
+    writeMask();
+  };
+
+  const finish = () => {
+    fading = false;
+    risen?.();
+    risen = undefined;
+  };
+
+  const self: Walls = {
+    object,
+    get plan() {
+      return plan;
+    },
+    built,
+    setKnown(known) {
+      wanted.set(known);
+      if (stage === 0 && !wanted.every((v, i) => v === built[i])) stage = 1;
+    },
+    setCell(c, r, wall) {
+      if (!inside(c, r)) return;
+      heard(c, r, wall);
+      if (wanted[r * COLS + c] === UNKNOWN) return;
+      wanted[r * COLS + c] = wall ? WALL : FLOOR;
+      if (stage === 0 && wanted[r * COLS + c] !== built[r * COLS + c]) stage = 1;
+    },
+    step() {
+      if (stage === 1) {
+        stones();
+        stage = 2;
+        return false;
+      }
+      if (stage !== 2) return false;
+      cut();
+      stage = wanted.every((v, i) => v === built[i]) ? 0 : 1;
+      return true;
+    },
+    update(dt) {
+      if (!fading) return;
+      const step = dt / FADE_S;
+      let busy = false;
+      let gone = false;
+      for (let i = 0; i < things.length; i++) {
+        if (things[i]! < 1) {
+          things[i] = Math.min(1, things[i]! + step);
+          busy = true;
+        }
+        if (stone[i]! < 1) {
+          stone[i] = Math.min(1, stone[i]! + step);
+          busy = true;
+          if (stone[i] === 1) gone = leaving.delete(i) || gone;
+        }
+      }
+      if (gone) masonry.leaving(leaving);
+      writeMask();
+      if (!busy) finish();
+    },
+    rise() {
+      finish();
+      things.fill(0);
+      stone.fill(0);
+      writeMask();
+      fading = true;
+      return new Promise<void>((resolve) => (risen = resolve));
+    },
+    settle() {
+      while (stage) self.step();
+      things.fill(1);
+      stone.fill(1);
+      leaving.clear();
+      masonry.leaving(leaving);
+      writeMask();
+      finish();
+    },
+    dispose() {
+      finish();
+      masonry.dispose();
+      props.dispose();
+      story.dispose();
+      mask.dispose();
+      blur.texture.dispose();
+      object.removeFromParent();
+    },
+  };
+  // The table edge and its fires stand before anything is known.
+  stones();
+  cut();
+  self.settle();
+  return self;
+}

@@ -1,0 +1,6 @@
+{
+  "ariadne": { "glb": "characters/knight.glb", "scale": 1, "walk": "walk", "idle": "idle", "stuck": "stuck", "stride": 0.92 },
+  "large": { "glb": "characters/ranger.glb", "scale": 1, "walk": "walk", "idle": "idle", "stuck": "stuck", "stride": 0.98 },
+  "hdplanner": { "glb": "characters/wizard.glb", "scale": 1, "walk": "walk", "idle": "idle", "stuck": "stuck", "stride": 0.83 },
+  "ours": { "glb": "characters/rogue.glb", "scale": 1, "walk": "walk", "idle": "idle", "stuck": "stuck", "stride": 0.87, "flame": 0.45 }
+}
