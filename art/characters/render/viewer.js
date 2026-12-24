@@ -11,7 +11,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const q = new URLSearchParams(location.search);
 const shot = q.get('shot') ?? 'close';
 const name = q.get('glb') ?? 'knight';
-const ACCENT = new THREE.Color(q.get('accent') ?? '#35D6FF');
+const ACCENTS = { knight: '#35D6FF', ranger: '#FFB02E', wizard: '#A974FF', rogue: '#A6F24B' };
+let ACCENT = new THREE.Color(ACCENTS[name]);
 const W = +(q.get('w') ?? 1600), H = +(q.get('h') ?? 1000);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -91,11 +92,16 @@ function wall(x, z, len, height, turn = 0) {
   scene.add(w);
 }
 
-const gltf = await new GLTFLoader().loadAsync(`/glb/${name}.glb`);
-const clips = Object.fromEntries(gltf.animations.map((a) => [a.name, a]));
+const load = async (who) => {
+  const g = await new GLTFLoader().loadAsync(`/glb/${who}.glb`);
+  return { who, scene: g.scene, clips: Object.fromEntries(g.animations.map((a) => [a.name, a])) };
+};
+const cast = shot === 'all' || shot === 'row' ? await Promise.all(Object.keys(ACCENTS).map(load)) : [await load(name)];
 
-function figure({ x = 0, z = 0, yaw = 0, clip = 'idle', t = 0, light = 1, shadow = false }) {
-  const model = clone(gltf.scene);
+function figure({ x = 0, z = 0, yaw = 0, clip = 'idle', t = 0, light = 1, shadow = false, who = cast[0] }) {
+  const model = clone(who.scene);
+  const { clips } = who;
+  ACCENT = new THREE.Color(ACCENTS[who.who]);
   model.position.set(x, 0, z);
   model.rotation.y = yaw;
   let flame;
@@ -113,11 +119,11 @@ function figure({ x = 0, z = 0, yaw = 0, clip = 'idle', t = 0, light = 1, shadow
     mixer.setTime(t * clips[clip].duration);
   }
   model.updateMatrixWorld(true);
-  if (flame) fire(flame.getWorldPosition(new THREE.Vector3()), light, shadow);
+  if (flame) fire(flame.getWorldPosition(new THREE.Vector3()), light, shadow, who.who === 'rogue' ? 0.45 : 1);   // a lantern wick is small
   return model;
 }
 
-function fire(at, light, shadow) {
+function fire(at, light, shadow, size = 1) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -136,11 +142,11 @@ function fire(at, light, shadow) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false }));
   s.material.color.setScalar(1.7);
-  s.scale.set(0.2, 0.3, 1);
-  s.position.copy(at).add(new THREE.Vector3(0, 0.075, 0));
+  s.scale.set(0.2 * size, 0.3 * size, 1);
+  s.position.copy(at).add(new THREE.Vector3(0, 0.075 * size, 0));
   scene.add(s);
   if (!light) return;
-  const p = new THREE.PointLight(ACCENT, 0.9 * light, 6, 1.8);
+  const p = new THREE.PointLight(ACCENT, 0.9 * light * (size < 1 ? 0.55 : 1), 6, 1.8);
   p.position.copy(at).add(new THREE.Vector3(0, 0.1, 0.06));
   if (shadow) { p.castShadow = true; p.shadow.bias = -0.004; p.shadow.radius = 4; }
   scene.add(p);
@@ -197,6 +203,35 @@ if (shot === 'close') {
   for (let i = 0; i < 6; i++) figure({ x: (i - 2.5) * 1.22, yaw: deg(78), clip: 'walk', t: i / 6, light: 0.12 });
   lights(5);
   look(V(0, 1.0, 0), 11.0, 7);
+} else if (shot === 'sheet') {
+  // working views: front, three quarter, side, back
+  wall(0, -2.4, 14, 2.4);
+  const clip = q.get('clip') ?? 'idle', t = +(q.get('t') ?? 0);
+  [0, -40, 90, 180].forEach((yaw, i) => figure({ x: (i - 1.5) * 1.3, yaw: deg(yaw), light: 0.25, clip, t }));
+  lights(4);
+  look(V(0, 1.02, 0), 10.6, +(q.get('el') ?? 6));
+} else if (shot === 'all') {
+  // the set side by side, and a row seen as in the game
+  wall(0, -2.0, 16, 2.6);
+  cast.forEach((who, i) => figure({ who, x: (i - 1.5) * 1.45, yaw: deg(-20), light: 0.45 }));
+  lights(5);
+  look(V(0, 1.03, 0), 11.2, 7);
+} else if (shot === 'row') {
+  // all four as the game shows them: from above, about 100 px tall, mid-walk, at three headings
+  const px = +(q.get('px') ?? 100);
+  const distance = (2.0 * H) / (2 * Math.tan(deg(13)) * px) * Math.cos(deg(50));
+  wall(0, -2.4, 14, 1.2);
+  cast.forEach((who, i) => {
+    figure({ who, x: (i - 1.5) * 2.6 - 0.75, z: -0.3, yaw: deg(-25), light: 1.0 });
+    figure({ who, x: (i - 1.5) * 2.6 + 0.55, z: 1.1, yaw: deg(150), clip: 'walk', t: 0.15, light: 0.6 });
+  });
+  lights(9, new THREE.Vector3(), 0.75);
+  for (const x of [-5, 0, 5]) {
+    const torch = new THREE.PointLight(0xff8a38, 8, 8, 1.7);
+    torch.position.set(x, 1.45, -1.8);
+    scene.add(torch);
+  }
+  look(V(0, 0.7, 0.2), distance, 50);
 } else if (shot === 'stuck') {
   wall(0, -2.2, 16, 1.6);
   for (let i = 0; i < 4; i++) figure({ x: (i - 1.5) * 1.5, yaw: deg(-20), clip: 'stuck', t: [0, 0.2, 0.46, 0.8][i], light: 0.2 });
@@ -209,6 +244,9 @@ if (shot === 'close') {
   wall(-1.9, -0.2, 3.4, 1.2, deg(90));
   wall(0.6, -2.2, 5.4, 1.2);
   wall(4.6, 0.8, 3.0, 1.2, deg(90));
+  if (q.get('row')) {
+    cast.forEach(() => 0);
+  }
   figure({ x: -0.55, z: -0.2, yaw: deg(15), light: 1.2, shadow: true });
   figure({ x: 1.5, z: 0.6, yaw: deg(-105), clip: 'walk', t: 0.15, light: 1.2 });
   figure({ x: 3.1, z: -0.7, yaw: deg(165), clip: 'walk', t: 0.65, light: 1.2 });

@@ -156,8 +156,11 @@ def add_bones(rest):
             parent = name
 
 
-def surface(rest):
+def surface(rest, mat='cape', rim_mat='brass', rim_r=0.0055, hem=None):
+    """`hem(u)` in 0..1 of the cloth's length is cut away from the bottom (ragged hems)."""
     def fn(u, v):
+        if hem:
+            v = v + hem(u) * (1 - v)
         x, y = min(NU - 1e-9, max(0, u * NU)), min(NV - 1e-9, max(0, v * NV))
         i, j = int(x), int(y)
         a, b = x - i, y - j
@@ -165,7 +168,7 @@ def surface(rest):
     lookup = {}
     for j in range(NV + 1):
         for i in range(NU + 1):
-            lookup[tuple(round(c, 5) for c in rest[j][i])] = (i / NU, j / NV)
+            lookup[tuple(round(c, 5) for c in fn(i / NU, j / NV))] = (i / NU, j / NV)
 
     def weights(p):
         key = tuple(round(c, 5) for c in p)
@@ -187,8 +190,8 @@ def surface(rest):
                 if wc * wr > 0:
                     out[f'cape_{c}_{r}'] = out.get(f'cape_{c}_{r}', 0) + wc * wr * (1 - held)
         return out
-    return Surface(fn, NU, NV, 'cape', weights, lambda p: V((0, p.y - 0.5, p.z)), lip=0, wear_edges=False,
-                   density=0.9, tag='cape', rim=('v0',), rim_r=0.0055, rim_mat='brass')
+    return Surface(fn, NU, NV, mat, weights, lambda p: V((0, p.y - 0.5, p.z)), lip=0, wear_edges=False,
+                   density=0.9, tag='cape', rim=('v0',) if rim_mat else (), rim_r=rim_r, rim_mat=rim_mat)
 
 
 def _basis(down, across):

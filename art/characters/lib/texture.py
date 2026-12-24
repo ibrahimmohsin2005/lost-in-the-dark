@@ -61,6 +61,7 @@ def rasterize(mesh, charts, uvs, size):
     metres = np.zeros((size, size, 2), np.float32)
     wear = np.zeros((size, size), np.float32)
     mat = np.full((size, size), -1, np.int16)
+    wh = np.zeros((size, size, 2), np.float32)
     for f, face in enumerate(mesh.faces):
         c = charts[mesh.charts[f]]
         m = paint.IDS[mesh.mats[f]]
@@ -86,9 +87,10 @@ def rasterize(mesh, charts, uvs, size):
             lc = l @ np.array([mesh.uvs[f][t] for t in tri], np.float32)
             local[yy, xx] = lc
             metres[yy, xx] = lc * (c.w, c.h)
+            wh[yy, xx] = (c.w, c.h)
             wear[yy, xx] = l @ np.array([mesh.wear[face[t]] for t in tri], np.float32)
             mat[yy, xx] = m
-    return dict(pos=pos, local=local, metres=metres, wear=wear, mat=mat)
+    return dict(pos=pos, local=local, metres=metres, wear=wear, mat=mat, wh=wh)
 
 
 def bake_normal(low, lcharts, uvs, items, size):

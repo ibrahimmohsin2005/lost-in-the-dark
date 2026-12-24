@@ -1,49 +1,16 @@
 """ARiADNE: a knight in late-medieval plate. Original model, built from curves."""
 import math
 from mathutils import Vector as V, Quaternion
-from lib import rig, anim
+from lib import rig, anim, paint
 from lib.geom import Surface, Cord, Frame, loft, dome, row, spline, smooth, superness
+from lib.parts import zblend, axis, around, ring
 
 ACCENT = (0x35, 0xD6, 0xFF)
 TAU = math.tau
 Z = V((0, 0, 1))
 
 
-def zblend(stops):
-    """Weights by height: [(z, bone), ...] rising."""
-    def f(p):
-        if p.z <= stops[0][0]:
-            return {stops[0][1]: 1.0}
-        for (z0, a), (z1, b) in zip(stops, stops[1:]):
-            if p.z <= z1:
-                t = smooth(z0, z1, p.z)
-                return {a: 1.0} if a == b else {a: 1 - t, b: t}
-        return {stops[-1][1]: 1.0}
-    return f
-
-
 TORSO_W = zblend([(1.02, 'hips'), (1.14, 'spine'), (1.20, 'spine'), (1.30, 'chest'), (1.54, 'chest'), (1.62, 'neck')])
-
-
-def axis(z0, z1, y=0.0, x=0.0):
-    return Frame((x, y, z0), (x, y, z1))
-
-
-def around(fr):
-    return lambda p: fr.nearest(p)
-
-
-def ring(keys, z0, z1, *, y=0.0, grow=0.0, flare=0.0):
-    """Vertical loft whose radii come from a height-keyed spline (w, front, back)."""
-    f = spline(keys)
-    fr = axis(z0, z1, y)
-
-    def profile(t):
-        z = z0 + (z1 - z0) * t
-        w, bf, bb = f(z)
-        g = grow + flare * (1 - t) ** 2
-        return w + g, bf + g, bb + g, 0.0
-    return fr, profile
 
 
 TORSO = [(0.95, (0.160, 0.118, 0.116)), (1.08, (0.156, 0.116, 0.108)), (1.18, (0.160, 0.132, 0.110)),
@@ -99,10 +66,10 @@ def torso(out):
 
 
 def skirt(out):
-    mail = ring([(0.73, (0.205, 0.150, 0.140)), (0.90, (0.185, 0.130, 0.128)), (1.08, (0.155, 0.115, 0.108))], 0.74, 1.08)
+    mail = ring([(0.73, (0.205, 0.150, 0.140)), (0.90, (0.185, 0.130, 0.128)), (1.08, (0.155, 0.115, 0.108))], 0.835, 1.08)
 
     def w(p):
-        k = 0.7 * (1 - smooth(0.76, 1.0, p.z))
+        k = 0.7 * (1 - smooth(0.80, 1.0, p.z))
         side = smooth(-0.07, 0.07, p.x)
         return {'hips': 1 - k, 'thigh.L': k * side, 'thigh.R': k * (1 - side)}
     wavy = lambda a, t: 0.003 * math.sin(a * 9) * (1 - t)
@@ -144,12 +111,12 @@ def legs(out):
         # knee: two lames, cop and fan wing
         for t0, t1, g in ((0.83, 0.93, 0.066), (1.0, 1.0, 0.0)):
             if g:
-                out.append(Surface(loft(thigh, lambda t, g=g: (g + 0.008, g + 0.010, g, 0.0), th=(-105, 105), t=(t0, t1)),
-                                   10, 2, 'steel', kw, around(thigh), rim=('v0',), rim_r=0.0035))
-        out.append(Surface(loft(shin, lambda t: (0.069 + 0.01 * (0.14 - t), 0.076, 0.06, 0.0), th=(-105, 105), t=(0.07, 0.17)),
-                           10, 2, 'steel', kw, around(shin), rim=('v0',), rim_r=0.0035))
+                out.append(Surface(loft(thigh, lambda t, g=g: (g + 0.012, g + 0.026, g, 0.018), th=(-112, 112), t=(0.735, 0.815)),
+                                   12, 3, 'steel', kw, around(thigh), rim=('v0',), rim_r=0.0038))
+        out.append(Surface(loft(shin, lambda t: (0.080 + 0.01 * (0.14 - t), 0.102, 0.064, 0.016), th=(-112, 112), t=(0.185, 0.265)),
+                           12, 2, 'steel', kw, around(shin), rim=('v0',), rim_r=0.0038))
         c = knee + V((0, -0.030, 0.0))
-        out.append(Surface(dome(c, (0, -1, 0), (0, 0, 1), (0.082, 0.094, 0.088), (0, 88), disp=lambda a, p: 0.012 * math.exp(-(math.sin(a) * math.sin(p) / 0.16) ** 2)),
+        out.append(Surface(dome(c, (0, -1, 0), (0, 0, 1), (0.078, 0.074, 0.086), (0, 90), disp=lambda a, p: 0.012 * math.exp(-(math.sin(a) * math.sin(p) / 0.16) ** 2)),
                            18, 6, 'steel', S, lambda p, c=c: c, closed=True, rim=('v0',), density=1.4, wear_edges=False))
         w = knee + V((s * 0.063, -0.005, 0.0))
         out.append(Surface(dome(w, (s, -0.15, 0), (0, 0, 1), (0.064, 0.076, 0.022), (0, 90),
@@ -359,35 +326,68 @@ def helmet(out):
     plume(out)
 
 
-def plume(out):
-    """A crest of dyed feathers: the knight's outline from the game camera."""
-    base = V((0, 0.045, 1.893))
-    out.append(Cord([base + V((0, 0.0, -0.022)), base + V((0, 0.012, 0.028))], 0.017, 'brass', 'head', 8))
-    spec = [(0.00, 0.150, 0.34, -0.10), (0.05, 0.128, 0.31, -0.13), (-0.05, 0.128, 0.31, -0.13), (0.085, 0.092, 0.26, -0.16),
-            (-0.085, 0.092, 0.26, -0.16), (0.022, 0.100, 0.36, -0.22), (-0.022, 0.100, 0.36, -0.22), (0.0, 0.055, 0.30, -0.26),
-            (0.0, 0.185, 0.23, 0.02), (0.06, 0.170, 0.25, -0.04), (-0.06, 0.170, 0.25, -0.04),
-            (0.11, 0.050, 0.20, -0.14), (-0.11, 0.050, 0.20, -0.14)]
-    for i, (side, lift, back, droop) in enumerate(spec):
-        curve = spline([(0, (0, 0, 0.02)), (0.28, (side * 0.45, back * 0.16, lift * 0.90)), (0.62, (side, back * 0.60, lift)),
-                        (1.0, (side * 1.35, back, lift + droop))])
+def down_paint(c):
+    """The soft body of the plume: dense dyed down, darker underneath."""
+    import numpy as np
+    from lib.paint import mix, noise, rgb, step
+    teal = np.array(ACCENT, np.float32) / 255
+    fibre = noise(c.p, (330, 90, 330), 41)
+    col = np.tile(teal * 0.62, (c.n, 1)) * (0.55 + 0.8 * fibre)[:, None] * (0.75 + 0.5 * c.mid)[:, None]
+    col = mix(col, teal * 0.25, step(0.55, 0.85, c.cav + 0.25 * (noise(c.p, 45, 42) - 0.5) + 0.3))
+    return col, np.full(c.n, 0.82, np.float32), np.zeros(c.n, np.float32), 0.0022 * fibre
 
-        def feather(u, v, curve=curve, i=i):
+
+paint.register('down', down_paint, (38, 150, 184), )
+
+
+def plume(out):
+    """A crest of ostrich feathers: the knight's outline from the game camera."""
+    base = V((0, 0.045, 1.893))
+    out.append(Cord([base + V((0, 0.0, -0.022)), base + V((0, 0.010, 0.030))], 0.020, 'brass', 'head', 8))
+    out.append(Cord([base + V((0, 0.006, 0.010)), base + V((0, 0.009, 0.022))], 0.025, 'brass', 'head', 8))
+    # (sideways, height, reach back, height of the curled tip, width)
+    spec = [(0.000, 0.205, 0.270, 0.045, 0.062), (0.052, 0.170, 0.300, 0.000, 0.058), (-0.052, 0.170, 0.300, 0.000, 0.058),
+            (0.000, 0.150, 0.355, -0.085, 0.060), (0.092, 0.108, 0.255, -0.085, 0.050), (-0.092, 0.108, 0.255, -0.085, 0.050),
+            (0.040, 0.095, 0.350, -0.130, 0.050), (-0.040, 0.095, 0.350, -0.130, 0.050), (0.000, 0.215, 0.165, 0.130, 0.052),
+            (0.062, 0.165, 0.170, 0.075, 0.046), (-0.062, 0.165, 0.170, 0.075, 0.046)]
+
+    def path(side, lift, back, end):
+        return spline([(0, (0.0, 0.0, 0.02)), (0.3, (side * 0.55, back * 0.20, lift * 0.88)), (0.65, (side, back * 0.70, lift)),
+                       (0.88, (side * 1.20, back * 0.98, (lift + end) * 0.52)), (1.0, (side * 1.28, back * 0.93, end))])
+    for i, (side, lift, back, end, wide) in enumerate(spec):
+        curve = path(side, lift, back, end)
+
+        def feather(u, v, curve=curve, i=i, wide=wide):
             p = base + V(curve(v))
             d = (V(curve(min(1, v + 0.02))) - V(curve(max(0, v - 0.02)))).normalized()
             a = d.cross(Z)
             a = a.normalized() if a.length > 1e-3 else V((1, 0, 0))
-            width = 0.042 * math.sin(math.pi * min(0.97, v * 0.80 + 0.14)) ** 0.6 * (1 - 0.30 * (u - 0.5) ** 2 * 4 * abs(math.sin(v * 38 + i)) ** 3)
-            q = u * 2 - 1
-            a = (a + a.cross(d) * (0.55 * math.sin(i * 2.3) * v)).normalized()  # each barb twists its own way
+            a = (a + a.cross(d) * (0.45 * math.sin(i * 2.3))).normalized()
             n = a.cross(d).normalized()
-            return p + a * q * width - n * (q * q) * width * 0.45
-        out.append(Surface(feather, 2, 9, 'plume', 'head', lambda p: p - Z, lip=0, bake=False, wear_edges=False, density=0.8))
+            if n.z < 0:
+                n = -n
+            q = u * 2 - 1
+            # broad, soft and ragged: the barbs end at different lengths
+            tooth = (round(v * 9) + i + (q > 0)) % 2 if abs(q) > 0.9 else 0     # barbs: a torn, fine edge
+            ragged = 1 + abs(q) * (0.14 * math.sin(v * 41 + i * 1.7 + q) + (0.42 * tooth - 0.20 if abs(q) > 0.9 else 0))
+            width = wide * math.sin(math.pi * min(0.985, v * 0.86 + 0.09)) ** 0.55 * ragged
+            return p + a * q * width + n * (0.022 * math.sin(math.pi * min(1, v * 1.05)) * (1 - q * q) - 0.020 * q * q) - d * (abs(q) * 0.020 + 0.040 * tooth * math.sin(math.pi * min(1, v)))
+        out.append(Surface(feather, 4, 9, 'plume', 'head', lambda p: p - Z, lip=0, bake=False, wear_edges=False, density=0.8, tag='cape'))
+    # soft body under the vanes, so the crest has depth from every side
+    for side, lift, back, end in ((0.0, 0.165, 0.265, 0.000), (0.045, 0.115, 0.250, -0.070), (-0.045, 0.115, 0.250, -0.070)):
+        curve = path(side, lift, back, end)
 
-    for side, lift, back, droop in ((0.0, 0.125, 0.27, -0.10), (0.045, 0.100, 0.23, -0.12), (-0.045, 0.100, 0.23, -0.12)):
-        curve = spline([(0, (0, 0, 0.02)), (0.3, (side * 0.45, back * 0.18, lift * 0.85)), (0.65, (side, back * 0.6, lift)),
-                        (1.0, (side * 1.3, back, lift + droop))])
-        out.append(Cord([base + V(curve(i / 7)) for i in range(8)], lambda t: 0.004 + 0.022 * math.sin(math.pi * min(1, t * 0.9 + 0.08)),
-                        'plume', 'head', 6))
+        def body(u, v, curve=curve, side=side):
+            p = base + V(curve(v * 0.93))
+            d = (V(curve(min(1, v * 0.93 + 0.02))) - V(curve(max(0, v * 0.93 - 0.02)))).normalized()
+            s = d.orthogonal().normalized() if abs(d.x) > 0.9 else (V((1, 0, 0)) - d * d.x).normalized()
+            t = d.cross(s)
+            ang = TAU * u
+            r = 0.005 + 0.030 * math.sin(math.pi * min(1, v * 0.88 + 0.07)) ** 0.8
+            r *= 1 + 0.28 * math.sin(ang * 5 + v * 23 + side * 40) * math.sin(math.pi * v)
+            return p + (s * math.cos(ang) + t * math.sin(ang)) * r
+        out.append(Surface(body, 8, 8, 'down', 'head', lambda p, curve=curve: base + V(curve(0.5)) + (V((0, 0, -1)) * 0.001),
+                           closed=True, lip=0, wear_edges=False, density=0.8, tag='cape', bake=False))
 
 
 def tabard(out):
