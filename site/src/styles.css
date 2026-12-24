@@ -76,3 +76,17 @@ body {
 .notice a {
   color: #35d6ff;
 }
+
+.hud .tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 4px 11px 4px 10px;
+  border-left: 5px solid var(--own);
+  border-radius: 3px;
+  background: rgb(14 10 8 / 84%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 60%);
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}

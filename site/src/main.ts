@@ -16,16 +16,19 @@ const number = (name: string) => {
 
 const app = document.querySelector('#app')!;
 const canvas = document.createElement('canvas');
-app.replaceChildren(canvas);
 
-let stage: Stage | undefined;
-try {
-  stage = createStage(canvas);
-} catch {
-  app.replaceChildren(createNotice("This browser can't show 3D"));
+// ?style=1 is the style frame of the new dungeon look, loaded on its own.
+if (params.has('style')) await (await import('./dungeon/style')).startStyle(app as HTMLElement, params);
+else {
+  app.replaceChildren(canvas);
+  let stage: Stage | undefined;
+  try {
+    stage = createStage(canvas);
+  } catch {
+    app.replaceChildren(createNotice("This browser can't show 3D"));
+  }
+  if (stage) await start(stage);
 }
-
-if (stage) await start(stage);
 
 async function start(stage: Stage) {
   const lost = createNotice('The 3D view stopped. Waiting for it to come back…');
