@@ -25,10 +25,10 @@ def device(c):
 
 
 fabric.register(
-    cloak=fabric.wool((56, 66, 52), ACCENT, ('v0',), 0.030, device),
-    hoodcloth=fabric.wool((52, 62, 50)),
-    mantle=fabric.wool((56, 66, 52), ACCENT, ('v0',), 0.022),
-    tunic=fabric.wool((44, 44, 40)),
+    cloak=fabric.wool((58, 60, 64), ACCENT, ('v0',), 0.030, device),
+    hoodcloth=fabric.wool((54, 56, 62)),
+    mantle=fabric.wool((58, 60, 64), ACCENT, ('v0',), 0.022),
+    tunic=fabric.wool((42, 42, 46)),
     hose=fabric.wool((36, 36, 36)),
     scarf=fabric.wool((28, 32, 28)),
     wraps=fabric.wool((66, 60, 48)),

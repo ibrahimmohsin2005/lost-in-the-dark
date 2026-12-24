@@ -96,7 +96,7 @@ const load = async (who) => {
   const g = await new GLTFLoader().loadAsync(`/glb/${who}.glb`);
   return { who, scene: g.scene, clips: Object.fromEntries(g.animations.map((a) => [a.name, a])) };
 };
-const cast = shot === 'all' ? await Promise.all(Object.keys(ACCENTS).map(load)) : [await load(name)];
+const cast = shot === 'all' || shot === 'row' ? await Promise.all(Object.keys(ACCENTS).map(load)) : [await load(name)];
 
 function figure({ x = 0, z = 0, yaw = 0, clip = 'idle', t = 0, light = 1, shadow = false, who = cast[0] }) {
   const model = clone(who.scene);
@@ -216,6 +216,22 @@ if (shot === 'close') {
   cast.forEach((who, i) => figure({ who, x: (i - 1.5) * 1.45, yaw: deg(-20), light: 0.45 }));
   lights(5);
   look(V(0, 1.03, 0), 11.2, 7);
+} else if (shot === 'row') {
+  // all four as the game shows them: from above, about 100 px tall, mid-walk, at three headings
+  const px = +(q.get('px') ?? 100);
+  const distance = (2.0 * H) / (2 * Math.tan(deg(13)) * px) * Math.cos(deg(50));
+  wall(0, -2.4, 14, 1.2);
+  cast.forEach((who, i) => {
+    figure({ who, x: (i - 1.5) * 2.6 - 0.75, z: -0.3, yaw: deg(-25), light: 1.0 });
+    figure({ who, x: (i - 1.5) * 2.6 + 0.55, z: 1.1, yaw: deg(150), clip: 'walk', t: 0.15, light: 0.6 });
+  });
+  lights(9, new THREE.Vector3(), 0.75);
+  for (const x of [-5, 0, 5]) {
+    const torch = new THREE.PointLight(0xff8a38, 8, 8, 1.7);
+    torch.position.set(x, 1.45, -1.8);
+    scene.add(torch);
+  }
+  look(V(0, 0.7, 0.2), distance, 50);
 } else if (shot === 'stuck') {
   wall(0, -2.2, 16, 1.6);
   for (let i = 0; i < 4; i++) figure({ x: (i - 1.5) * 1.5, yaw: deg(-20), clip: 'stuck', t: [0, 0.2, 0.46, 0.8][i], light: 0.2 });
