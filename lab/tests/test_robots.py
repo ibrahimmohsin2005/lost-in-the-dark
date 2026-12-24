@@ -26,9 +26,7 @@ def pacing():
 
     def pick(graph):
         here = tuple(graph.nodes[0].tolist())
-        if not spots:  # still on the start, which is not a lattice point
-            spots.append(tuple(graph.nodes[first(graph)].tolist()))
-        elif len(spots) == 1:
+        if len(spots) < 2:  # the start is not a lattice point
             spots.append(tuple(graph.nodes[first(graph)].tolist()))
         target = spots[0] if here != spots[0] else spots[1]
         return next(j for j in graph.neighbours if tuple(graph.nodes[j].tolist()) == target)
@@ -93,6 +91,78 @@ def test_a_trapped_robot_waits_for_the_remaining_edits(monkeypatch):
     edits = [{"step": 3, "kind": "drop", "c": 30, "r": 20}]
     trace = run_race("ariadne", open_maze(), edits=edits, policy=Stub(first))
     assert (trace.end, trace.steps, trace.distance) == ("trapped", 3, 0.0)
+
+
+def blind(monkeypatch, decisions=10**9):
+    """Take every utility away for the first `decisions` graphs, so nothing looks worth a visit."""
+    import darklab.robots as robots
+    real = robots.build_uniform
+    calls = []
+
+    def no_utility(*args):
+        graph = real(*args)
+        calls.append(1)
+        if len(calls) <= decisions:
+            graph.utility = graph.utility * 0
+        return graph
+
+    monkeypatch.setattr(robots, "build_uniform", no_utility)
+
+
+def test_stopped_ends_the_race_when_no_edits_remain(monkeypatch):
+    blind(monkeypatch)
+    trace = run_race("ariadne", open_maze(), policy=Stub(first))
+    assert (trace.end, trace.steps) == ("stopped", 0)
+
+
+def test_a_stopped_robot_waits_for_the_remaining_edits(monkeypatch):
+    blind(monkeypatch)
+    edits = [{"step": 30, "kind": "drop", "c": 30, "r": 20}]
+    trace = run_race("ariadne", open_maze(), edits=edits, policy=Stub(first))
+    assert (trace.end, trace.steps, trace.distance) == ("stopped", 30, 0.0)
+    assert trace.stuck_at is None  # waiting is not looping
+
+
+def test_a_stopped_robot_moves_again_once_it_sees_something(monkeypatch):
+    blind(monkeypatch, decisions=3)
+    edits = [{"step": 5, "kind": "drop", "c": 30, "r": 20}]
+    trace = run_race("ariadne", open_maze(), edits=edits, limit=6, policy=Stub(first))
+    assert (trace.end, trace.steps) == ("limit", 6)
+    assert trace.path[3] == trace.path[0] != trace.path[4]
+
+
+def test_waits_do_not_fill_the_stuck_window(monkeypatch):
+    blind(monkeypatch, decisions=25)
+    edits = [{"step": 29, "kind": "drop", "c": 30, "r": 20}]
+    trace = run_race("ariadne", open_maze(), edits=edits, limit=30, policy=Stub(first))
+    assert (trace.end, trace.stuck_at) == ("limit", None)
+
+
+def test_a_race_that_runs_out_of_steps_ends_as_limit():
+    trace = run_race("ariadne", open_maze(), limit=3, policy=Stub(first))
+    assert (trace.end, trace.steps, trace.stuck_at) == ("limit", 3, None)
+
+
+def test_a_refused_move_puts_the_wall_into_the_belief(monkeypatch):
+    import darklab.robots as robots
+    from darklab.world import Belief
+    beliefs = []
+
+    class Spy(Belief):
+        def __init__(self):
+            super().__init__()
+            beliefs.append(self)
+
+    monkeypatch.setattr(robots, "Belief", Spy)
+    maze = open_maze(walls=[(3, r) for r in range(1, 12)])
+
+    def through(graph):
+        graph.nodes[first(graph)] = centre(5, 2)
+        return first(graph)
+
+    run_race("ariadne", maze, limit=1, policy=Stub(through))
+    start_x, y = 2 * 16 + 15, 2 * 16 + 7
+    assert beliefs[0].grid[y, 3 * 16] == 1 and start_x == 3 * 16 - 1
 
 
 def test_a_drop_within_14_px_of_the_robot_is_skipped():

@@ -19,3 +19,8 @@ packages = ["darklab"]
 testpaths = ["tests"]
 markers = ["slow: whole races; leave out with -m 'not slow'"]
 norecursedirs = [".*", "vendor*", "*.egg-info"]
+filterwarnings = [
+    # The legacy ONNX exporter darklab.export uses on purpose.
+    "ignore:You are using the legacy TorchScript-based ONNX export:DeprecationWarning",
+    "ignore:The feature will be removed. Please remove usage of this function:DeprecationWarning:torch.onnx",
+]

@@ -105,3 +105,18 @@ def test_frontiers_are_free_quarter_blocks_beside_the_unknown():
     for x, y in points:
         assert (belief.grid[y:y + 4, x:x + 4] == 255).all()
         assert (belief.grid[y - 4:y + 8, x - 4:x + 8] == 0).any()
+
+
+def test_bump_writes_only_the_first_wall_pixel_of_the_walk():
+    world = World(open_maze(walls=[(12, r) for r in range(1, ROWS - 1)]))
+    belief = Belief()
+    y = centre(10, 10)[1]
+    belief.bump(world, (12 * CELL - 5, y), (13 * CELL + 8, y))
+    assert np.argwhere(belief.grid != 0).tolist() == [[y, 12 * CELL]]
+    assert belief.grid[y, 12 * CELL] == 1
+
+
+def test_bump_does_nothing_on_a_clear_walk():
+    belief = Belief()
+    belief.bump(World(open_maze()), centre(5, 5), centre(8, 5))
+    assert not belief.grid.any()

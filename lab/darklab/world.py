@@ -14,6 +14,10 @@ One axis moves per step, so it has |dx| + |dy| + 1 pixels, and the walk from a t
 b need not visit the same pixels as the walk from b to a. A segment is clear
 when every pixel of the walk, both ends included, is free.
 
+Bump (Belief.bump), after a refused move: walk the line from the robot to the
+target and write the first pixel that is wall in the real maze into the belief
+as wall. Nothing else changes, and nothing happens if the walk meets no wall.
+
 Ray cast (Belief.sense): 720 rays. Ray i ends at
     (x + round(80 cos(i pi / 360)), y + round(80 sin(i pi / 360)))
 (no value is within 0.004 of a rounding tie). Walk the line with walls = 0; for
@@ -163,6 +167,14 @@ class Belief:
         changed = bool(((old != UNKNOWN_PX) & (old != value)).any())
         self.grid[y, x] = value
         return changed
+
+    def bump(self, world: World, a: tuple[int, int], b: tuple[int, int]) -> None:
+        """Feel the wall that stopped a move from a to b (both inside the map)."""
+        xy = line_offsets(b[0] - a[0], b[1] - a[1]) + a
+        hits = np.nonzero(world.pixels[xy[:, 1], xy[:, 0]] == WALL_PX)[0]
+        if len(hits):
+            x, y = xy[hits[0]]
+            self.grid[y, x] = WALL_PX
 
     def frontiers(self) -> np.ndarray:
         """Frontier points [n, 2], ordered by x then y.

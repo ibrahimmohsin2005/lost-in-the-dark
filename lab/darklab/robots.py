@@ -80,7 +80,7 @@ class Trace:
     steps: int  # decisions used: moves, refused moves and waits
     refused: int
     end: str  # 'explored' | 'stopped' | 'stuck' | 'trapped' | 'limit'
-    stuck_at: int | None  # steps taken when the robot was first stuck
+    stuck_at: int | None  # steps taken when the robot was first stuck (see run_race)
 
 
 def _near_block(pos: tuple[int, int], c: int, r: int) -> bool:
@@ -89,8 +89,8 @@ def _near_block(pos: tuple[int, int], c: int, r: int) -> bool:
     return dx * dx + dy * dy <= DROP_MARGIN**2
 
 
-def _is_stuck(path: list[tuple[int, int]]) -> bool:
-    return len(path) > STUCK_WINDOW and len(set(path[-STUCK_WINDOW:])) <= STUCK_SPOTS
+def _is_stuck(spots: list[tuple[int, int]]) -> bool:
+    return len(spots) > STUCK_WINDOW and len(set(spots[-STUCK_WINDOW:])) <= STUCK_SPOTS
 
 
 def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int = 128,
@@ -99,18 +99,30 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
 
     `edits` are {step, kind, c, r}: each is applied before decision number `step`
     (0-based), in the given order. A step is one decision. Before each one, in
-    order: edits, look around, then end if explored, trapped (with no later edit
-    to wait for) or stopped. Being stuck never ends a race: it is stuck when the
-    last 20 steps (waits and refusals included) ended on 2 or fewer spots.
+    order: apply its edits, look around again if they changed the maze, end if
+    explored. Then the robot
+      - is trapped if it has no move, else stopped if no move-graph node has any
+        utility: if some edit has step > this one and < limit it waits (the step
+        counts, it does not move), otherwise the race ends with that reason;
+      - else makes the policy's move. If the real maze blocks the line, the move
+        is refused: the robot stays and the first wall pixel on the line walk is
+        written into its belief (Belief.bump). Otherwise it moves and looks.
     The start counts as visited. A distance is math.sqrt of the integer squared
     length, summed in order.
+
+    Stuck: keep a list of spots, holding the start and then the position after
+    every move and every refused move (waits add nothing). The robot is stuck
+    when the list has more than 20 entries and its last 20 hold 2 or fewer
+    different spots. stuck_at is the number of steps taken (waits included) when
+    that first happened; it never ends a race. A race that reaches the limit ends
+    'stuck' if the robot is stuck then, else 'limit'.
     """
     min_utility = MIN_UTILITY[robot_id]
     policy = policy or _policy(robot_id)
     world, belief = World(maze), Belief()
     pos = start_px(maze)
     belief.sense(world, pos)
-    visited, path = {pos}, [pos]
+    visited, path, spots = {pos}, [pos], [pos]
     distance, refused, stuck_at, end = 0.0, 0, None, None
 
     for step in range(limit + 1):
@@ -132,13 +144,12 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
             break
 
         graph = build_uniform(belief, pos, visited, min_utility)
-        if not graph.neighbours:
+        waiting = ("trapped" if not graph.neighbours
+                   else "stopped" if not graph.utility.any() else None)
+        if waiting:
             if not any(step < edit["step"] < limit for edit in edits):
-                end = "trapped"
+                end = waiting
                 break
-        elif not graph.utility.any():
-            end = "stopped"
-            break
         else:
             target = tuple(graph.nodes[policy.choose(graph)].tolist())
             if world.segment_clear(pos, target):
@@ -148,11 +159,13 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
                 belief.sense(world, pos)
             else:
                 refused += 1
+                belief.bump(world, pos, target)
+            spots.append(pos)
         path.append(pos)
-        if stuck_at is None and _is_stuck(path):
+        if stuck_at is None and _is_stuck(spots):
             stuck_at = len(path) - 1
 
     if end is None:
-        end = "stuck" if _is_stuck(path) else "limit"
+        end = "stuck" if _is_stuck(spots) else "limit"
     area = int(np.count_nonzero(belief.grid == FREE_PX))
     return Trace(path, distance, area, len(path) - 1, refused, end, stuck_at)
