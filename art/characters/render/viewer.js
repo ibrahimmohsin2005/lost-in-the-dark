@@ -119,11 +119,11 @@ function figure({ x = 0, z = 0, yaw = 0, clip = 'idle', t = 0, light = 1, shadow
     mixer.setTime(t * clips[clip].duration);
   }
   model.updateMatrixWorld(true);
-  if (flame) fire(flame.getWorldPosition(new THREE.Vector3()), light, shadow);
+  if (flame) fire(flame.getWorldPosition(new THREE.Vector3()), light, shadow, who.who === 'rogue' ? 0.45 : 1);   // a lantern wick is small
   return model;
 }
 
-function fire(at, light, shadow) {
+function fire(at, light, shadow, size = 1) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -142,11 +142,11 @@ function fire(at, light, shadow) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false }));
   s.material.color.setScalar(1.7);
-  s.scale.set(0.2, 0.3, 1);
-  s.position.copy(at).add(new THREE.Vector3(0, 0.075, 0));
+  s.scale.set(0.2 * size, 0.3 * size, 1);
+  s.position.copy(at).add(new THREE.Vector3(0, 0.075 * size, 0));
   scene.add(s);
   if (!light) return;
-  const p = new THREE.PointLight(ACCENT, 0.9 * light, 6, 1.8);
+  const p = new THREE.PointLight(ACCENT, 0.9 * light * (size < 1 ? 0.55 : 1), 6, 1.8);
   p.position.copy(at).add(new THREE.Vector3(0, 0.1, 0.06));
   if (shadow) { p.castShadow = true; p.shadow.bias = -0.004; p.shadow.radius = 4; }
   scene.add(p);
