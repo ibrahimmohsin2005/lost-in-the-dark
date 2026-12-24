@@ -23,4 +23,6 @@ filterwarnings = [
     # The legacy ONNX exporter darklab.export uses on purpose.
     "ignore:You are using the legacy TorchScript-based ONNX export:DeprecationWarning",
     "ignore:The feature will be removed. Please remove usage of this function:DeprecationWarning:torch.onnx",
+    # Its note on indexing with negative values; ours come from argmax.
+    "ignore:Exporting aten..index operator of advanced indexing:UserWarning:torch.onnx",
 ]

@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 
 from darklab.robots import run_race
@@ -155,14 +156,29 @@ def test_a_refused_move_puts_the_wall_into_the_belief(monkeypatch):
 
     monkeypatch.setattr(robots, "Belief", Spy)
     maze = open_maze(walls=[(3, r) for r in range(1, 12)])
+    wall_x, y = 3 * 16, 2 * 16 + 7
+
+    def through(graph):
+        # Forget the wall the first look saw, so only the refusal can put it back.
+        beliefs[0].grid[:, wall_x:wall_x + 16] = 0
+        graph.nodes[first(graph)] = centre(5, 2)
+        return first(graph)
+
+    trace = run_race("ariadne", maze, limit=1, policy=Stub(through))
+    assert trace.refused == 1 and trace.path[0] == (wall_x - 1, y)
+    assert np.argwhere(beliefs[0].grid[:, wall_x:wall_x + 16] != 0).tolist() == [[y, 0]]
+    assert beliefs[0].grid[y, wall_x] == 1
+
+
+def test_refused_moves_fill_the_stuck_window():
+    maze = open_maze(walls=[(3, r) for r in range(1, 12)])
 
     def through(graph):
         graph.nodes[first(graph)] = centre(5, 2)
         return first(graph)
 
-    run_race("ariadne", maze, limit=1, policy=Stub(through))
-    start_x, y = 2 * 16 + 15, 2 * 16 + 7
-    assert beliefs[0].grid[y, 3 * 16] == 1 and start_x == 3 * 16 - 1
+    trace = run_race("ariadne", maze, limit=21, policy=Stub(through))
+    assert (trace.end, trace.steps, trace.refused, trace.stuck_at) == ("stuck", 21, 21, 20)
 
 
 def test_a_drop_within_14_px_of_the_robot_is_skipped():

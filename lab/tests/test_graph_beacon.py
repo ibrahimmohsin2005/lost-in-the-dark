@@ -115,17 +115,38 @@ def test_thinning_keeps_no_two_beacons_that_see_each_other_within_20_m():
                    for k in kept if k < i)
 
 
-def test_thinning_is_applied_from_20_candidates(monkeypatch):
+def candidates(monkeypatch, count):
+    """A graph with exactly `count` beacon candidates, and the sizes `thin` was asked to thin."""
     import darklab.graph_beacon as beacon
     _, origin, belief = setup()
+    # Every free half pixel a frontier: each unvisited node has utility.
+    monkeypatch.setattr(beacon, "frontier_points", lambda free, unknown: np.argwhere(free.T))
+    useful = build(belief, origin)
+    useful = useful.nodes[np.nonzero(useful.utility)[0]].tolist()
+    assert len(useful) > 25
     calls = []
-    real = beacon.thin
-    monkeypatch.setattr(beacon, "thin", lambda free, points: calls.append(len(points)) or real(free, points))
-    graph = build(belief, origin)
-    candidates = int((graph.utility > 0).sum())
-    assert calls == ([candidates] if candidates >= 20 else [])
-    if candidates < 20:
-        assert graph.beacons == np.nonzero(graph.utility)[0].tolist()
+    # A `thin` that keeps everything, so that only the cap can cut the list.
+    monkeypatch.setattr(beacon, "thin",
+                        lambda free, points: calls.append(len(points)) or list(range(len(points))))
+    graph = build(belief, origin, visited={tuple(p) for p in useful[count:]})
+    assert np.count_nonzero(graph.utility) == count
+    return graph, calls
+
+
+def test_fewer_than_20_candidates_are_not_thinned(monkeypatch):
+    graph, calls = candidates(monkeypatch, 19)
+    assert calls == [] and graph.beacons == np.nonzero(graph.utility)[0].tolist()
+
+
+def test_20_candidates_are_thinned(monkeypatch):
+    graph, calls = candidates(monkeypatch, 20)
+    assert calls == [20] and len(graph.beacons) == 20
+
+
+def test_only_the_first_25_beacons_are_used(monkeypatch):
+    graph, calls = candidates(monkeypatch, 26)
+    assert calls == [26]
+    assert graph.beacons == np.nonzero(graph.utility)[0][:25].tolist()
 
 
 def test_inputs_put_the_robot_in_slot_0():

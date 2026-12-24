@@ -28,6 +28,15 @@ are thinned first (`thin`): take them in order; one not yet dropped is kept and
 drops every candidate within 20 m (squared half-pixel distance <= 2500) that it
 has a clear walk to. Then only the first 25 are used.
 
+Four deliberate differences from the authors' code:
+1. Node order is x then y; theirs is the order of their quadtree. It decides the
+   thinning, which node is node 0 and how ties break.
+2. The robot is in slot 0. Theirs leaves it in node order and the network masks
+   slot 0 as well, so their lowest-index neighbour is never offered.
+3. The start counts as visited; theirs only once the robot comes back to it.
+4. A move whose full-size walk meets a known wall is left out; they have no
+   full-size map.
+
 Derived from agent.py, local_node_manager_quadtree.py and utils.py of HDPlanner,
 Copyright (c) 2024 MARMot Lab @ NUS-ME, MIT licence (see LICENSE-HDPlanner.txt).
 """
