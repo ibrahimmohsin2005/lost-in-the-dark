@@ -147,6 +147,11 @@
   border-color: #fff1c4;
   background: linear-gradient(#ffe39a, #d69a35);
 }
+.changes .btn {
+  padding-inline: 4px;
+  font-size: clamp(15px, 1.05vw, 19px);
+  white-space: nowrap;
+}
 .race-note {
   min-height: 2.6em;
   margin: 6px 0 0;

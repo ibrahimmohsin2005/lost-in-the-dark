@@ -398,7 +398,7 @@ export function createTags(host: HTMLElement, robots: readonly RobotView[]) {
   const head = new THREE.Vector3();
   return {
     place(camera: THREE.Camera, width: number, height: number) {
-      const taken: { x: number; y: number }[] = [];
+      const taken: { x: number; y: number; w: number }[] = [];
       robots.forEach((r, i) => {
         const { tag, alarm } = tags[i]!;
         const word = r.state === 'stuck' ? ' STUCK' : r.state === 'trapped' ? ' TRAPPED' : '';
@@ -406,8 +406,10 @@ export function createTags(host: HTMLElement, robots: readonly RobotView[]) {
         head.copy(r.object.position).setY(r.height + 0.45).project(camera);
         const x = ((head.x + 1) / 2) * width;
         let y = ((1 - head.y) / 2) * height;
-        while (taken.some((t) => Math.abs(t.x - x) < 110 && Math.abs(t.y - y) < 30)) y -= 32;
-        taken.push({ x, y });
+        // As wide as it is now, so a longer word does not run into the next tag.
+        const w = tag.offsetWidth || 110;
+        while (taken.some((t) => Math.abs(t.x - x) < (t.w + w) / 2 + 4 && Math.abs(t.y - y) < 34)) y -= 36;
+        taken.push({ x, y, w });
         tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
       });
     },

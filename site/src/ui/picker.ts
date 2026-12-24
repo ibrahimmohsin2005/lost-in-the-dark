@@ -9,11 +9,11 @@ import type { EditKind } from '../engine/world';
 import type { Stage } from '../scene/stage';
 
 const HEIGHT = 0.6;
-const COLOUR: Record<EditKind, number> = { drop: 0xdfe8ff, smash: 0xffd66b };
+const COLOUR: Record<EditKind, number> = { drop: 0x8fa6d8, smash: 0xd99a35 };
 
 export function createPicker(stage: Stage, tool: () => EditKind | null, choose: (kind: EditKind, c: number, r: number) => void) {
   const canvas = stage.renderer.domElement;
-  const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthTest: false, depthWrite: false });
+  const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthTest: false, depthWrite: false });
   const cursor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material);
   const line = new THREE.LineBasicMaterial({ depthTest: false });
   cursor.add(new THREE.LineSegments(new THREE.EdgesGeometry(cursor.geometry), line));
@@ -50,7 +50,10 @@ export function createPicker(stage: Stage, tool: () => EditKind | null, choose: 
     if (!kind || event.button !== 0) return;
     move(event);
     const at = block(event);
-    if (at) choose(kind, at.c, at.r);
+    if (!at) return;
+    choose(kind, at.c, at.r);
+    // Out of the way, so what happens there is seen; it returns when the pointer moves.
+    cursor.visible = false;
   };
   const leave = () => void (cursor.visible = false);
   canvas.addEventListener('pointermove', move);

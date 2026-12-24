@@ -68,7 +68,7 @@ export function createLoading(context: RaceContext, retry: () => void): Screen {
           state.textContent = "couldn't load";
         } else if (share === null) {
           bar.removeAttribute('value');
-          state.textContent = `${(model.loaded / 1e6).toFixed(1)} MB`;
+          state.textContent = model.loaded ? `${(model.loaded / 1e6).toFixed(1)} MB` : 'Waiting…';
         } else {
           bar.value = share;
           state.textContent = model.state === 'ready' ? 'Ready' : `${Math.floor(share * 100)}%`;
