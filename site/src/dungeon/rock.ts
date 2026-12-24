@@ -5,8 +5,9 @@
  * cover says nothing about what lies under it.
  */
 import * as THREE from 'three';
-import { COLS, ROWS, type Maze } from '../engine/grid';
-import { inside, stream, WALL_H, type Block, type Prop } from './layout';
+import { COLS, ROWS } from '../engine/grid';
+import { isFloor, isWall, UNKNOWN, type Known } from './known';
+import { chance, inside, stream, WALL_H, type Block, type Prop } from './layout';
 
 type Point = [number, number];
 
@@ -125,27 +126,29 @@ export function slabs(): Piece[] {
   return cached;
 }
 
-/**
- * The solid shape of some of the pieces. `shape` says, per cell, how the rock is
- * trimmed there: the highest it may stand, and how far in from each side it starts
- * (west, east, north, south). `shade` is a brightness for each corner.
- */
-export function rockGeometry(
-  pieces: Piece[],
-  shape: (cell: number) => { top: number; inset: [number, number, number, number] },
-  shade: (x: number, z: number, cell: number) => number = () => 1,
-): THREE.BufferGeometry {
+export interface Solid {
+  positions: Float32Array;
+  normals: Float32Array;
+  colours: Float32Array;
+}
+
+export interface Trim {
+  /** The highest the rock may stand. */
+  top: number;
+  /** How far in from each side it starts: west, east, north, south. */
+  inset: [number, number, number, number];
+}
+
+/** The solid shape of the pieces in one cell. */
+function build(pieces: Piece[], trim: Trim): Solid {
   const positions: number[] = [];
-  const cells: number[] = [];
   const colours: number[] = [];
   const DEEP = 0.5;
   for (const piece of pieces) {
     const s = SEEDS[piece.slab]!;
-    const { top, inset } = shape(piece.cell);
+    const { top, inset } = trim;
     const c = piece.cell % COLS;
     const r = Math.floor(piece.cell / COLS);
-    const u = (c + 0.5) / COLS;
-    const v = (r + 0.5) / ROWS;
     let [points, cracks] = [piece.points, piece.cracks];
     const [w, e, n, so] = inset;
     if (w) [points, cracks] = cut(points, cracks, -1, 0, -(c - COLS / 2 + w), false);
@@ -180,8 +183,7 @@ export function rockGeometry(
     const tone = 0.55 + s.tint * 0.85;
     const push = (p: readonly number[], light = 1) => {
       positions.push(p[0]!, p[1]!, p[2]!);
-      cells.push(u, v);
-      const k = tone * light * shade(p[0]!, p[2]!, piece.cell);
+      const k = tone * light;
       colours.push(k, k * 0.96, k * 0.9);
     };
     // Corners run clockwise seen from above, so fans are wound backwards.
@@ -205,17 +207,86 @@ export function rockGeometry(
       push(a0, 0.35);
     }
   }
-  drop(positions, cells, colours);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('aCell', new THREE.Float32BufferAttribute(cells, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-  g.computeVertexNormals();
-  return g;
+  drop(positions, colours);
+  const flat = new Float32Array(positions);
+  return { positions: flat, normals: facets(flat), colours: new Float32Array(colours) };
 }
 
+/** One normal per triangle, so every face of broken stone reads as flat. */
+function facets(p: Float32Array): Float32Array {
+  const out = new Float32Array(p.length);
+  for (let t = 0; t < p.length; t += 9) {
+    const ax = p[t + 6]! - p[t + 3]!, ay = p[t + 7]! - p[t + 4]!, az = p[t + 8]! - p[t + 5]!;
+    const bx = p[t]! - p[t + 3]!, by = p[t + 1]! - p[t + 4]!, bz = p[t + 2]! - p[t + 5]!;
+    const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+    const d = Math.hypot(x, y, z) || 1;
+    for (let i = 0; i < 9; i += 3) {
+      out[t + i] = x / d;
+      out[t + i + 1] = y / d;
+      out[t + i + 2] = z / d;
+    }
+  }
+  return out;
+}
+
+let byCell: Piece[][] | undefined;
+const solids = new Map<string, Solid>();
+
+/** The rock standing in one cell, trimmed this way. Built once, then kept. */
+export function cellRock(cell: number, trim: Trim): Solid {
+  const key = `${cell}:${trim.top}:${trim.inset}`;
+  let solid = solids.get(key);
+  if (!solid) {
+    if (!byCell) {
+      byCell = Array.from({ length: COLS * ROWS }, () => [] as Piece[]);
+      for (const piece of slabs()) byCell[piece.cell]!.push(piece);
+    }
+    solid = build(byCell[cell]!, trim);
+    solids.set(key, solid);
+  }
+  return solid;
+}
+
+export interface RockPlan {
+  /** Discovered rock, per cell. */
+  rock: Map<number, Trim>;
+  /** Cells the dim cover lies over. */
+  cover: Set<number>;
+  /** Per cell, how far to the nearest known cell and to the nearest known floor, packed in pairs. */
+  field: Float32Array;
+}
+
+/** Where rock and cover lie, from what is known and nothing else. */
+export function rockPlan(known: Known): RockPlan {
+  const at = (cell: number) => [cell % COLS, Math.floor(cell / COLS)] as const;
+  const shown = (c: number, r: number) => inside(c, r) && known[r * COLS + c] !== UNKNOWN;
+  const around = (c: number, r: number) => [-1, 0, 1].some((y) => [-1, 0, 1].some((x) => isFloor(known, c + x, r + y)));
+  const rock = new Map<number, Trim>();
+  const cover = new Set<number>();
+  const field = new Float32Array(COLS * ROWS * 2);
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const [c, r] = at(i);
+    let far = 9;
+    let fromFloor = 4;
+    for (let y = -4; y <= 4; y++)
+      for (let x = -4; x <= 4; x++) if (shown(c + x, r + y)) far = Math.min(far, Math.hypot(x, y));
+    for (let y = -3; y <= 3; y++)
+      for (let x = -3; x <= 3; x++) if (isFloor(known, c + x, r + y)) fromFloor = Math.min(fromFloor, Math.hypot(x, y));
+    field[i * 2] = far;
+    field[i * 2 + 1] = fromFloor;
+    if (isWall(known, c, r)) {
+      const open = (dx: number, dz: number) => (isFloor(known, c + dx, r + dz) ? 0.24 : 0);
+      // Beside a room it stays under the capstones, so the walls read.
+      rock.set(i, { top: around(c, r) ? WALL_H + 0.04 : WALL_H + 0.5, inset: [open(-1, 0), open(1, 0), open(0, -1), open(0, 1)] });
+    } else if (!shown(c, r) && far < 4 && !around(c, r)) cover.add(i);
+  }
+  return { rock, cover, field };
+}
+
+export const COVER: Trim = { top: WALL_H + 0.3, inset: [0, 0, 0, 0] };
+
 /** Takes out slivers with no area: they have no facing, and light as white specks. */
-function drop(positions: number[], cells: number[], colours: number[]) {
+function drop(positions: number[], colours: number[]) {
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   const c = new THREE.Vector3();
@@ -229,20 +300,27 @@ function drop(positions: number[], cells: number[], colours: number[]) {
       positions[kept * 9 + i] = positions[t * 9 + i]!;
       colours[kept * 9 + i] = colours[t * 9 + i]!;
     }
-    for (let i = 0; i < 6; i++) cells[kept * 6 + i] = cells[t * 6 + i]!;
     kept++;
   }
   positions.length = colours.length = kept * 9;
-  cells.length = kept * 6;
+}
+
+export interface Ruin {
+  x: number;
+  z: number;
+  cell: number;
+}
+
+export interface Ruins {
+  placed: Ruin[];
+  stones: Block[];
+  drums: Block[];
+  rubble: Prop[];
 }
 
 /** Fallen blocks, broken pillars and loose rubble lying on the rock, clear of every room. */
-export function ruins(maze: Maze): { stones: Block[]; drums: Block[]; rubble: Prop[] } {
-  const open = (c: number, r: number) => inside(c, r) && maze.cells[r * COLS + c] === 1;
-  const random = stream(1307);
-  const stones: Block[] = [];
-  const rubble: Prop[] = [];
-  const drums: Block[] = [];
+export function ruins(known: Known, previous?: Ruins): Ruins {
+  const open = (c: number, r: number) => isFloor(known, c, r);
   const top = (x: number, z: number) => {
     let best = Infinity;
     let y = WALL_H;
@@ -252,26 +330,40 @@ export function ruins(maze: Maze): { stones: Block[]; drums: Block[]; rubble: Pr
     }
     return y;
   };
-  const placed: Point[] = [];
-  for (let cell = 0; cell < COLS * ROWS; cell++) {
+  const bare = (cell: number) => {
     const c = cell % COLS;
     const r = Math.floor(cell / COLS);
-    if (open(c, r) || open(c + 1, r) || open(c - 1, r) || open(c, r + 1) || open(c, r - 1)) continue;
-    const x = c - COLS / 2 + 0.2 + random() * 0.6;
-    const z = r - ROWS / 2 + 0.2 + random() * 0.6;
+    return isWall(known, c, r) && !open(c + 1, r) && !open(c - 1, r) && !open(c, r + 1) && !open(c, r - 1);
+  };
+  const out: Ruins = { placed: (previous?.placed ?? []).filter((p) => bare(p.cell)), stones: [], drums: [], rubble: [] };
+  const spot = (cell: number) => {
+    const random = chance(12, cell);
+    const x = (cell % COLS) - COLS / 2 + 0.2 + random() * 0.6;
+    const z = Math.floor(cell / COLS) - ROWS / 2 + 0.2 + random() * 0.6;
+    const c = cell % COLS;
+    const r = Math.floor(cell / COLS);
     const corner = open(c + 1, r + 1) || open(c - 1, r + 1) || open(c + 1, r - 1) || open(c - 1, r - 1);
     const y = corner ? Math.min(WALL_H + 0.02, top(x, z)) : top(x, z);
+    return { random, x, y, z };
+  };
+  for (let cell = 0; cell < COLS * ROWS; cell++) {
+    if (!bare(cell)) continue;
+    const { random, x, y, z } = spot(cell);
     if (random() < 0.24)
       for (let n = 0; n < 3; n++)
-        rubble.push({ kind: 'rocks', x: x + (random() - 0.5) * 0.6, z: z + (random() - 0.5) * 0.6, turn: random() * 6.28, scale: 0.7 + random() * random() * 2.2, cell, y });
-    if (random() > 0.1 || placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 2.8)) continue;
-    placed.push([x, z]);
+        out.rubble.push({ kind: 'rocks', x: x + (random() - 0.5) * 0.6, z: z + (random() - 0.5) * 0.6, turn: random() * 6.28, scale: 0.7 + random() * random() * 2.2, cell, y });
+    if (chance(13, cell)() > 0.1 || out.placed.some((p) => Math.hypot(p.x - x, p.z - z) < 2.8)) continue;
+    out.placed.push({ x, z, cell });
+  }
+  for (const { cell } of out.placed) {
+    const { x, y, z } = spot(cell);
+    const random = chance(14, cell);
     const turn = random() * 6.28;
     const stone = (dx: number, dy: number, dz: number, size: Block['size'], spin = 0, lean = 0) =>
-      stones.push({ x: x + dx, y: y + dy, z: z + dz, turn: turn + spin, lean, size, variant: 0, tint: random(), cell });
+      out.stones.push({ x: x + dx, y: y + dy, z: z + dz, turn: turn + spin, lean, size, variant: 0, tint: random(), cell });
     const drum = (dx: number, dy: number, dz: number, across: number, long: number, lean = 0) =>
-      drums.push({ x: x + dx, y: y + dy, z: z + dz, turn, lean, size: [across, long, across], variant: 0, tint: random(), cell });
-    const kind = placed.length % 3;
+      out.drums.push({ x: x + dx, y: y + dy, z: z + dz, turn, lean, size: [across, long, across], variant: 0, tint: random(), cell });
+    const kind = Math.floor(random() * 3);
     if (kind === 0) {
       // A broken pillar on its square footing.
       stone(0, 0.06, 0, [0.82, 0.16, 0.82]);
@@ -288,5 +380,5 @@ export function ruins(maze: Maze): { stones: Block[]; drums: Block[]; rubble: Pr
         drum(Math.cos(turn) * (k - 1) * 0.55, 0.18, -Math.sin(turn) * (k - 1) * 0.55, 0.44, 0.48, Math.PI / 2 + (random() - 0.5) * 0.15);
     }
   }
-  return { stones, drums, rubble };
+  return out;
 }

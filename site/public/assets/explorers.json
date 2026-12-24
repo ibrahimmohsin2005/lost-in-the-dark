@@ -1,6 +1,6 @@
 {
-  "ariadne": { "glb": "models/standin_knight.glb", "scale": 0.00788, "walk": "Walk", "idle": "Idle", "arm": ["UpperArmL", "LowerArmL", "FistL"] },
-  "large": { "glb": "models/standin_ranger.glb", "scale": 0.00785, "walk": "Walk", "idle": "Idle", "arm": ["UpperArmL", "LowerArmL", "FistL"] },
-  "hdplanner": { "glb": "models/standin_wizard.glb", "scale": 0.00752, "walk": "Walk", "idle": "Idle", "arm": ["UpperArmL", "LowerArmL", "FistL"] },
-  "ours": { "glb": "models/standin_rogue.glb", "scale": 0.00773, "walk": "Walk", "idle": "Idle", "arm": ["UpperArmL", "LowerArmL", "FistL"] }
+  "ariadne": { "glb": "characters/knight.glb", "scale": 1, "walk": "walk", "idle": "idle", "stuck": "stuck", "stride": 0.92 },
+  "large": { "glb": "models/standin_ranger.glb", "scale": 0.00785, "walk": "Walk", "idle": "Idle", "stride": 1.4, "arm": ["UpperArmL", "LowerArmL", "FistL"] },
+  "hdplanner": { "glb": "models/standin_wizard.glb", "scale": 0.00752, "walk": "Walk", "idle": "Idle", "stride": 1.4, "arm": ["UpperArmL", "LowerArmL", "FistL"] },
+  "ours": { "glb": "models/standin_rogue.glb", "scale": 0.00773, "walk": "Walk", "idle": "Idle", "stride": 1.4, "arm": ["UpperArmL", "LowerArmL", "FistL"] }
 }

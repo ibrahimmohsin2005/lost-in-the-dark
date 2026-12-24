@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { COLS, decode, ROWS, type GalleryMaze, type Maze } from '../src/engine/grid';
 import { fitPose, glide, knownPoints } from '../src/dungeon/framing';
+import { FLOOR, WALL, type Known } from '../src/dungeon/known';
 import { layout } from '../src/dungeon/layout';
 import { slabs } from '../src/dungeon/rock';
 import { chamfered } from '../src/dungeon/stone';
 
 const gallery = data as GalleryMaze[];
 const mazes = [81, 101, 120].map((id) => decode(gallery.find((m) => m.id === id)!.code));
+/** The whole maze, as if all of it had been found. */
+const all = (m: Maze): Known => Uint8Array.from(m.cells, (v) => (v ? FLOOR : WALL));
 const free = (m: Maze, c: number, r: number) => c >= 0 && r >= 0 && c < COLS && r < ROWS && m.cells[r * COLS + c] === 1;
 
 /** A patch of known cells round a maze's start. */
@@ -78,7 +81,7 @@ describe('framing', () => {
 describe('dressing', () => {
   it('spans arches only over open floor, between two walls', () => {
     for (const m of mazes) {
-      const { arches } = layout(m);
+      const { arches } = layout(all(m));
       expect(arches.length).toBeGreaterThan(0);
       for (const a of arches) {
         expect([2, 3]).toContain(a.width);
@@ -91,7 +94,7 @@ describe('dressing', () => {
 
   it('keeps every floor prop against a wall, out of the explorers\u2019 way', () => {
     for (const m of mazes) {
-      const plan = layout(m);
+      const plan = layout(all(m));
       for (const p of [...plan.props, ...plan.tombs, ...plan.candles, ...plan.arms, ...plan.bones]) {
         // An explorer's body stays at least half a cell from any wall.
         let gap = 9;
@@ -108,7 +111,7 @@ describe('dressing', () => {
   });
 
   it('lays out the same dungeon from the same maze', () => {
-    expect(layout(mazes[0]!)).toEqual(layout(mazes[0]!));
+    expect(layout(all(mazes[0]!))).toEqual(layout(all(mazes[0]!)));
   });
 });
 

@@ -19,7 +19,10 @@ export const uniforms = {
   uFlameL: { value: blank() as THREE.Texture },
   uFlameF: { value: blank() as THREE.Texture },
   uSoft: { value: blank() as THREE.Texture },
+  /** Per cell: r is how far what stands there has faded in, g how far the rock has changed over. */
   uCellMask: { value: blank() as THREE.Texture },
+  /** Per cell, how far to the nearest known cell and floor, for the cover. */
+  uField: { value: blank() as THREE.Texture },
   uWallBlur: { value: blank() as THREE.Texture },
   uTime: { value: 0 },
 };
@@ -45,29 +48,40 @@ float knownAt(vec2 p) {
 }
 `;
 
-const HIDE = 'if (aCell.x >= 0.0 && texture2D(uCellMask, aCell).r < 0.5) transformed = vec3(0.0);';
+/** 0..1 of the way there; anything off the board is always there. */
+const FADE = (channel: 'r' | 'g') => `(aCell.x < 0.0 ? 1.0 : texture2D(uCellMask, aCell).${channel})`;
+const HIDE = (channel: 'r' | 'g') => `if (${FADE(channel)} < 0.5) transformed = vec3(0.0);`;
+/** A fine grain that new and old stone share out between them as one takes over. */
+const GRAIN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
 
 /** The same hiding for the shadow pass. */
-export function hiddenDepth() {
+export function hiddenDepth(channel: 'r' | 'g' = 'r') {
   const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCellMask = uniforms.uCellMask;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aCell; uniform sampler2D uCellMask;')
-      .replace('#include <project_vertex>', `${HIDE}\n#include <project_vertex>`);
+      .replace('#include <project_vertex>', `${HIDE(channel)}\n#include <project_vertex>`);
   };
+  material.customProgramCacheKey = () => `depth:${channel}`;
   return material;
 }
 
 export interface Surface {
   /** Textured in world space; scale is repeats per cell. */
   maps?: { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture; scale: number; bump?: number };
-  /** Has an `aCell` attribute: hidden until that wall cell is discovered. */
+  /** Has an `aCell` attribute: it fades in when that cell is discovered. */
   hides?: boolean;
+  /** Follows the rock's change-over instead: `in` arriving, `out` leaving. */
+  rock?: 'in' | 'out';
+  /** Its brightness comes from how near the known it lies. */
+  cover?: boolean;
   /** Darker and mossier where it meets floor beside a wall. */
   grime?: number;
   /** A coloured edge light, so a figure stands out from the stone. */
   rim?: THREE.Color;
+  /** How much of the warm key from the viewer's side a figure takes. */
+  key?: number;
   /** Share of the baked torch and flame light taken; figures keep their own colours. */
   take?: [torch: number, flame: number];
   /** Ignore the scanned roughness: dry rock. */
@@ -83,7 +97,7 @@ export interface Surface {
 }
 
 export function dress<M extends THREE.MeshStandardMaterial>(material: M, surface: Surface = {}): M {
-  const { maps, hides, grime = 0, rim, take = [1, 1], matte, moss: mossy, unknown = 0, fades, halves } = surface;
+  const { maps, hides, rock, cover, grime = 0, rim, key = 1, take = [1, 1], matte, moss: mossy, unknown = 0, fades, halves } = surface;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     if (maps)
@@ -100,17 +114,29 @@ export function dress<M extends THREE.MeshStandardMaterial>(material: M, surface
         '#include <common>',
         `#include <common>
 varying vec3 vDW;
-${hides ? 'attribute vec2 aCell; uniform sampler2D uCellMask;' : ''}`,
+${hides ? 'attribute vec2 aCell; uniform sampler2D uCellMask; varying float vFade;' : ''}
+${cover ? `uniform sampler2D uField;` : ''}`,
       )
       .replace(
         '#include <project_vertex>',
-        `${hides ? HIDE : ''}
+        `${hides ? (rock === 'out' ? '' : HIDE(rock ? 'g' : 'r')) : ''}
+${hides ? `vFade = ${FADE(rock ? 'g' : 'r')};` : ''}
 #include <project_vertex>
 vec4 dw = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 dw = instanceMatrix * dw;
 #endif
 vDW = (modelMatrix * dw).xyz;`,
+      );
+
+    if (cover)
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+{
+  vec2 near_ = texture2D(uField, position.xz / vec2(${COLS}.0, ${ROWS}.0) + 0.5).rg;
+  vColor.rgb *= clamp((3.6 - near_.r) / 2.6, 0.0, 1.0) * clamp((near_.g - 0.9) / 1.3, 0.0, 1.0);
+}`,
       );
 
     if (halves)
@@ -125,11 +151,19 @@ varying vec3 vDW;
 uniform sampler2D uTorchL, uTorchF, uFlameL, uFlameF, uWallBlur;
 uniform float uTime;
 ${rim ? 'uniform vec3 uRim;' : ''}
+${hides ? 'varying float vFade;' : ''}
 ${maps ? 'uniform sampler2D uDiff, uNor, uArm; uniform float uScale, uBump;' : ''}
 ${NOISE}
 ${BOARD}
 const vec2 MAP = vec2(${MAP_X}.0, ${MAP_Z}.0);`,
     );
+
+    if (hides)
+      fragment = fragment.replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+if (vFade < 0.999 ${rock === 'out' ? '|| true' : ''}) { if (${GRAIN} ${rock === 'out' ? '<' : '>='} vFade) discard; }`,
+      );
 
     if (maps) {
       fragment = fragment
@@ -223,7 +257,7 @@ float grime = 0.0;
             ? `outgoingLight += uRim * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.5) * 0.9;
 // A warm key from the viewer's side, so a face never turns into a silhouette.
 vec3 sun = normalize(mat3(viewMatrix) * vec3(0.35, 0.75, 0.6));
-outgoingLight += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * (0.2 + 0.85 * saturate(dot(geometryNormal, sun)));`
+outgoingLight += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * (0.2 + 0.85 * saturate(dot(geometryNormal, sun))) * ${key.toFixed(2)};`
             : ''
         }
 #include <opaque_fragment>
@@ -234,6 +268,6 @@ if (!(dot(gl_FragColor.rgb, vec3(1.0)) < 24.0)) gl_FragColor.rgb = vec3(0.0);`,
       );
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `dungeon:${Boolean(maps)}:${Boolean(hides)}:${grime}:${Boolean(rim)}:${take}:${matte}:${mossy}:${unknown}:${fades}:${halves}`;
+  material.customProgramCacheKey = () => `dungeon:${key}:${rock}:${cover}:${Boolean(maps)}:${Boolean(hides)}:${grime}:${Boolean(rim)}:${take}:${matte}:${mossy}:${unknown}:${fades}:${halves}`;
   return material;
 }

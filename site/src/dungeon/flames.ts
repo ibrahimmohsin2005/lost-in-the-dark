@@ -10,6 +10,8 @@ export interface Flame {
   colour: THREE.Color;
   /** A hotter heart in its own colour; by default a warm white. */
   core?: THREE.Color;
+  /** Sets its flicker apart from the others'. */
+  seed?: number;
 }
 
 const VERTEX = /* glsl */ `
@@ -65,9 +67,9 @@ void main() {
     float y = vUv.y;
     float x = q.x + (n - 0.5) * 0.42 * y;
     float width = 0.34 * sqrt(max(1.0 - y, 0.0)) * smoothstep(0.0, 0.3, y + 0.04);
-    float body = smoothstep(width, width * 0.25, abs(x));
-    body *= smoothstep(1.0, 0.55, y + (n - 0.5) * 0.7) * smoothstep(0.0, 0.14, y);
-    float core = body * smoothstep(0.55, 0.12, length(vec2(x * 2.4, y - 0.24)));
+    float body = (1.0 - smoothstep(width * 0.25, width, abs(x)));
+    body *= (1.0 - smoothstep(0.55, 1.0, y + (n - 0.5) * 0.7)) * smoothstep(0.0, 0.14, y);
+    float core = body * (1.0 - smoothstep(0.12, 0.55, length(vec2(x * 2.4, y - 0.24))));
     vec3 c = vColour * body * 1.45 + vCore * core * 1.15;
     gl_FragColor = vec4(c, 1.0);
   } else if (uKind < 1.5) {
@@ -78,41 +80,33 @@ void main() {
     gl_FragColor = vec4(mix(vColour, vec3(1.0, 0.7, 0.3), 0.4) * d * 5.0 * (1.0 - vLife), 1.0);
   } else {
     float n = fbm(q * 4.0 + vec2(vSeed * 9.0, -uTime * 0.2));
-    float a = smoothstep(0.5, 0.05, length(q)) * n * sin(vLife * 3.14159) * 0.2;
+    float a = (1.0 - smoothstep(0.05, 0.5, length(q))) * n * sin(vLife * 3.14159) * 0.2;
     gl_FragColor = vec4(vec3(0.11, 0.095, 0.085), a);
   }
 }
 `;
 
-export function createFlames(flames: readonly Flame[]): THREE.Group {
+export interface Flames {
+  object: THREE.Group;
+  /** The fires burning now, at most as many as it was made for. */
+  set(flames: readonly Flame[]): void;
+  /** Embers and smoke, the first things a slower machine drops. */
+  setSparks(on: boolean): void;
+  dispose(): void;
+}
+
+export function createFlames(capacity: number): Flames {
   const group = new THREE.Group();
+  const layers: { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; kind: number; copies: number }[] = [];
   const make = (kind: number, copies: number, blending: THREE.Blending, order: number) => {
     const quad = new THREE.PlaneGeometry(1, 1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = quad.index;
     geometry.setAttribute('position', quad.getAttribute('position'));
     geometry.setAttribute('uv', quad.getAttribute('uv'));
-    const n = flames.length * copies;
-    const at = new Float32Array(n * 3);
-    const colour = new Float32Array(n * 3);
-    const size = new Float32Array(n);
-    const heart = new Float32Array(n * 3);
-    const seed = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const f = flames[Math.floor(i / copies)]!;
-      at.set([f.x, f.y, f.z], i * 3);
-      colour.set([f.colour.r, f.colour.g, f.colour.b], i * 3);
-      size[i] = f.size;
-      const core = f.core ?? f.colour.clone().lerp(new THREE.Color(1.0, 0.8, 0.35), 0.55);
-      heart.set([core.r, core.g, core.b], i * 3);
-      seed[i] = (Math.abs(Math.sin((i + 1) * 91.7 + kind)) * 437.5) % 1;
-    }
-    geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 3));
-    geometry.setAttribute('aColour', new THREE.InstancedBufferAttribute(colour, 3));
-    geometry.setAttribute('aCore', new THREE.InstancedBufferAttribute(heart, 3));
-    geometry.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 1));
-    geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
-    geometry.instanceCount = n;
+    for (const [name, size] of [['aAt', 3], ['aColour', 3], ['aCore', 3], ['aSize', 1], ['aSeed', 1]] as const)
+      geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(capacity * copies * size), size).setUsage(THREE.DynamicDrawUsage));
+    geometry.instanceCount = 0;
     const mesh = new THREE.Mesh(
       geometry,
       new THREE.ShaderMaterial({
@@ -127,12 +121,48 @@ export function createFlames(flames: readonly Flame[]): THREE.Group {
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
     group.add(mesh);
+    layers.push({ mesh, kind, copies });
   };
   make(3, 3, THREE.NormalBlending, 4);
   make(1, 1, THREE.AdditiveBlending, 5);
   make(0, 1, THREE.AdditiveBlending, 6);
   make(2, 7, THREE.AdditiveBlending, 7);
-  return group;
+  const warm = new THREE.Color(1.0, 0.8, 0.35);
+  const heart = new THREE.Color();
+
+  return {
+    object: group,
+    set(flames) {
+      const count = Math.min(capacity, flames.length);
+      for (const { mesh, kind, copies } of layers) {
+        const g = mesh.geometry;
+        const attribute = (name: string) => g.getAttribute(name) as THREE.InstancedBufferAttribute;
+        const [at, colour, core, size, seed] = ['aAt', 'aColour', 'aCore', 'aSize', 'aSeed'].map(attribute) as THREE.InstancedBufferAttribute[];
+        for (let i = 0; i < count * copies; i++) {
+          const f = flames[Math.floor(i / copies)]!;
+          at!.setXYZ(i, f.x, f.y, f.z);
+          colour!.setXYZ(i, f.colour.r, f.colour.g, f.colour.b);
+          size!.setX(i, f.size);
+          const c = f.core ?? heart.copy(f.colour).lerp(warm, 0.55);
+          core!.setXYZ(i, c.r, c.g, c.b);
+          // Each fire keeps its own flicker however the list around it changes.
+          seed!.setX(i, (Math.abs(Math.sin(((f.seed ?? Math.floor(i / copies)) + 1 + (i % copies) * 7.31) * 91.7 + kind)) * 437.5) % 1);
+        }
+        for (const a of [at!, colour!, core!, size!, seed!]) a.needsUpdate = true;
+        g.instanceCount = count * copies;
+      }
+    },
+    setSparks(on) {
+      for (const { mesh, kind } of layers) if (kind >= 2) mesh.visible = on;
+    },
+    dispose() {
+      for (const { mesh } of layers) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+      group.removeFromParent();
+    },
+  };
 }
 
 /** Low warm-grey mist lying over what nobody has seen. */

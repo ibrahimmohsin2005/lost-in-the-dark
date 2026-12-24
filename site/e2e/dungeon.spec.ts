@@ -1,0 +1,197 @@
+import { expect, test, type Page } from '@playwright/test';
+
+type Info = { calls: number; triangles: number; tier: number; longest: Record<string, number> };
+declare const window: any;
+
+const watch = (page: Page) => {
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  return errors;
+};
+const open = async (page: Page, query: string) => {
+  await page.goto(`/?${query}`);
+  await page.waitForFunction(() => window.done, undefined, { timeout: 60_000 });
+};
+
+for (const [name, query, label] of [
+  ['wide', 'style=1&maze=81&view=wide', 'LOOK TEST, NOT A LIVE RACE'],
+  ['close', 'style=1&maze=101&view=close', 'LOOK TEST, NOT A LIVE RACE'],
+  ['lit', 'style=1&maze=120&view=lit', 'LOOK TEST, NOT A LIVE RACE'],
+  ['preview', 'maze=81', 'PREVIEW, NOT A LIVE RACE'],
+] as const)
+  test(`the ${name} view is labelled, draws cleanly and within budget`, async ({ page }, info) => {
+    const errors = watch(page);
+    await open(page, `${query}&tier=0`);
+    await page.waitForTimeout(500);
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    await expect(page.locator('.tag')).toHaveCount(4);
+    const i: Info = await page.evaluate(() => window.info());
+    expect(i.calls).toBeGreaterThan(20);
+    expect(i.calls).toBeLessThan(150);
+    await page.screenshot({ path: info.outputPath(`${name}.png`) });
+    expect(errors).toEqual([]);
+  });
+
+test('the lower tiers still draw the dungeon, and nonsense in the URL is ignored', async ({ page }) => {
+  const errors = watch(page);
+  await open(page, 'maze=81&tier=0');
+  const top: Info = await page.evaluate(() => window.info());
+  await open(page, 'maze=81&tier=4');
+  await page.waitForTimeout(500);
+  const low: Info = await page.evaluate(() => window.info());
+  expect(low.tier).toBe(4);
+  expect(low.calls).toBeLessThan(top.calls);
+  expect(low.triangles).toBeGreaterThan(top.triangles * 0.8);
+  await open(page, 'maze=nine&tier=9');
+  expect([0, 1, 2, 3, 4]).toContain(await page.evaluate(() => window.info().tier));
+  expect(errors).toEqual([]);
+});
+
+test('the scripted walk reveals ground, adds a wall and takes one away', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = watch(page);
+  await open(page, 'demo=1&maze=81&tier=0&fps=1');
+  await expect(page.getByText('SCRIPTED TEST, NOT A LIVE RACE', { exact: true })).toBeVisible();
+  const known = () => page.evaluate(() => window.dungeon.walls.built.filter((v: number) => v).length);
+  const before = await known();
+  await page.waitForFunction(() => window.walk.events.removed, undefined, { timeout: 120_000 });
+  await page.waitForTimeout(1500);
+  expect(await known()).toBeGreaterThan(before + 80);
+  const { added, removed } = await page.evaluate(() => window.walk.events);
+  expect(added).toHaveLength(2);
+  expect(removed).toHaveLength(2);
+  // The added wall stands in what the scene built, unless it was taken away again.
+  const built = await page.evaluate(([c, r]) => window.dungeon.walls.built[r * 40 + c], added);
+  if (`${added}` !== `${removed}`) expect(built).toBe(2);
+  expect((await page.evaluate(() => window.info())).calls).toBeLessThan(150);
+  expect(errors).toEqual([]);
+});
+
+test('the knight burns at his own torch, turns red when stuck, and does not slide', async ({ page }) => {
+  await open(page, 'style=1&maze=101&view=close&tier=0');
+  const out = await page.evaluate(() => {
+    const d = window.dungeon;
+    const knight = d.robots[0];
+    const at = (name: string) => {
+      const o = knight.object.getObjectByName(name);
+      o.updateWorldMatrix(true, false);
+      return { x: o.matrixWorld.elements[12], y: o.matrixWorld.elements[13], z: o.matrixWorld.elements[14] };
+    };
+    const node = at('flame');
+    const flameGap = Math.hypot(knight.flame.x - node.x, knight.flame.y - 0.05 - node.y, knight.flame.z - node.z);
+    // Walk in a straight line at race speed and follow whichever foot is planted.
+    let x = 300;
+    const z = 200;
+    const spans: number[] = [];
+    let planted: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      x += (2.6 * 16) / 60;
+      knight.setPose(x, z, 0);
+      knight.update(1 / 60);
+      const foot = at('footL');
+      if (i > 60 && foot.y < 0.0915) planted.push(foot.x);
+      else {
+        if (planted.length > 8) spans.push(Math.max(...planted) - Math.min(...planted));
+        planted = [];
+      }
+    }
+    const ok = knight.fire(1).colour.getHexString();
+    knight.setState('stuck');
+    return { flameGap, spans, ok, stuck: knight.fire(1).colour.getHexString() };
+  });
+  expect(out.flameGap).toBeLessThan(0.01);
+  expect(out.spans.length).toBeGreaterThan(1);
+  // A stance covers 0.46 cells of ground; the planted foot stays within a tenth of that.
+  for (const span of out.spans) expect(span).toBeLessThan(0.05);
+  expect(out.ok).toBe('35d6ff');
+  expect(out.stuck).toBe('ff3b3b');
+});
+
+/** Builds a dungeon from what one explorer at the start of a maze senses, in a page of our own. */
+const HARNESS = async () => {
+  const paths = ['/src/scene/stage.ts', '/src/scene/dungeon.ts', '/src/scene/robots.ts', '/src/dungeon/assets.ts', '/src/demo/sense.ts', '/src/engine/grid.ts'];
+  const [{ createStage }, { createDungeon }, { loadCast }, { loadAssets }, sense, { decode }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  const gallery = await (await fetch('./data/gallery.json')).json();
+  document.body.innerHTML = '';
+  const host = document.body.appendChild(document.createElement('div'));
+  const canvas = host.appendChild(document.createElement('canvas'));
+  canvas.style.cssText = 'width:960px;height:540px';
+  const stage = createStage(canvas);
+  const [assets, cast] = await Promise.all([loadAssets(8), loadCast()]);
+  const frames = (n: number) => new Promise<void>((done) => stage.onDraw(() => --n === 0 && done()));
+  const build = (maze: any) => {
+    const dungeon = createDungeon({ stage, assets, cast, host });
+    const here = { x: (maze.start.c + 1) * 16, y: (maze.start.r + 1) * 16 };
+    const s = sense.createSense(1);
+    s.look(maze, [here]);
+    dungeon.fog.setKnown(0, s.known[0]);
+    dungeon.robots.forEach((r: any) => r.setPose(here.x, here.y, 0));
+    dungeon.settle();
+    return { dungeon, known: s.known[0] };
+  };
+  window.harness = { stage, build, frames, gallery, decode };
+};
+
+test('two mazes that differ only in unseen cells look exactly alike', async ({ page }) => {
+  const errors = watch(page);
+  // A held page, so nothing else is moving the shared clock.
+  await open(page, 'style=1&maze=81&tier=0');
+  await page.evaluate(HARNESS);
+  const picture = async (other: boolean) => {
+    const data = await page.evaluate(async (other) => {
+      const h = window.harness;
+      const maze = h.decode(h.gallery[80].code);
+      if (other) {
+        const first = h.build(maze);
+        first.dungeon.dispose();
+        let changed = 0;
+        for (let r = 1; r < 29; r++)
+          for (let c = 1; c < 39; c++)
+            if (!first.known[r * 40 + c]) {
+              maze.cells[r * 40 + c] ^= 1;
+              changed++;
+            }
+        if (changed < 500) throw new Error('nothing differs');
+      }
+      h.shown?.dispose();
+      h.shown = h.build(maze).dungeon;
+      await h.frames(3);
+      const geometry: number[] = [];
+      h.stage.scene.traverse((o: any) => {
+        const p = o.geometry?.getAttribute('position');
+        if (!p) return;
+        const used = o.isInstancedMesh ? o.instanceMatrix.array.slice(0, o.count * 16) : p.array.slice(0, Math.min(p.count, o.geometry.drawRange.count) * 3);
+        geometry.push(used.reduce((s: number, v: number, i: number) => s + v * ((i % 97) + 1), o.count ?? 0));
+      });
+      return geometry;
+    }, other);
+    return { geometry: data, pixels: await page.locator('canvas').screenshot() };
+  };
+  const a = await picture(false);
+  const b = await picture(true);
+  expect(b.geometry).toEqual(a.geometry);
+  expect(b.pixels.equals(a.pixels)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a disposed dungeon leaves nothing behind', async ({ page }) => {
+  // A held page, so nothing else is moving the shared clock.
+  await open(page, 'style=1&maze=81&tier=0');
+  await page.evaluate(HARNESS);
+  const memory = await page.evaluate(async () => {
+    const h = window.harness;
+    const count = async (id: number) => {
+      const { dungeon } = h.build(h.decode(h.gallery[id].code));
+      await h.frames(2);
+      dungeon.dispose();
+      await h.frames(2);
+      return { ...h.stage.renderer.info.memory };
+    };
+    const first = await count(80);
+    for (const id of [0, 40, 100, 119]) await count(id);
+    return { first, last: await count(80) };
+  });
+  expect(memory.last.geometries).toBeLessThanOrEqual(memory.first.geometries);
+  expect(memory.last.textures).toBeLessThanOrEqual(memory.first.textures);
+});

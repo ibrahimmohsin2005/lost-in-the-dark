@@ -90,3 +90,6 @@ body {
   font-weight: 600;
   white-space: nowrap;
 }
+.hud .tag b {
+  color: #ff3b3b;
+}

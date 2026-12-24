@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Assets } from './assets';
 import type { Flame } from './flames';
-import type { Layout, Prop } from './layout';
-import { instances, wallMatrix } from './props';
+import { front, type Layout, type Prop } from './layout';
+import { disposeInstances, instances, wallMatrix, type Instances } from './props';
 import { dress } from './shade';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -18,8 +18,9 @@ function paint(width: number, height: number, draw: (g: CanvasRenderingContext2D
 }
 
 function painted(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void) {
-  const canvas = paint(width, height, draw);
-  const t = new THREE.CanvasTexture(canvas);
+  // Outside a browser there is nothing to paint on; the shapes are what matters.
+  if (typeof document === 'undefined') return new THREE.Texture();
+  const t = new THREE.CanvasTexture(paint(width, height, draw));
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
@@ -101,7 +102,11 @@ function banner(cloth: string, metal: string, device: 'lily' | 'tower') {
   });
 }
 
-function banners(plan: Layout): THREE.Object3D[] {
+/** One kind of thing and where a plan puts it. */
+type Kind = { made: Instances[]; set(plan: Layout): void };
+const hung = (made: Instances[], items: (plan: Layout) => Parameters<Instances['set']>[0]): Kind => ({ made, set: (plan) => made.forEach((m) => m.set(items(plan))) });
+
+function banners(): Kind {
   const W = 0.78;
   const H = 1.2;
   const cloth = new THREE.PlaneGeometry(W, H, FOLDS * 6, 5);
@@ -123,20 +128,18 @@ function banners(plan: Layout): THREE.Object3D[] {
   const uv = cloth.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) / 2);
   const worn = dress(new THREE.MeshStandardMaterial({ map: sheet, roughness: 0.92, side: THREE.DoubleSide }), { hides: true, halves: true });
-  const hung = instances(cloth, worn, plan.banners.map((f) => ({ matrix: wallMatrix(f, 0.86), cell: f.cell })));
-  cloth.setAttribute('aHalf', new THREE.InstancedBufferAttribute(Float32Array.from(plan.banners, (_, i) => (i % 2) / 2), 1));
-  const out: THREE.Object3D[] = [hung];
+  const flags = instances(cloth, worn, 100);
+  cloth.setAttribute('aHalf', new THREE.InstancedBufferAttribute(Float32Array.from({ length: 100 }, (_, i) => (i % 2) / 2), 1));
   const rod = mergeGeometries([
     new THREE.CylinderGeometry(0.03, 0.03, 0.98, 6).rotateZ(Math.PI / 2),
     ...[-0.49, 0.49].map((x) => new THREE.OctahedronGeometry(0.06).translate(x, 0, 0)),
   ].map((g) => (g.index ? g.toNonIndexed() : g)))!.translate(0, H / 2 + 0.01, 0.13);
   const brass = dress(new THREE.MeshStandardMaterial({ color: 0xa07a38, roughness: 0.35, metalness: 0.75 }), { hides: true });
-  out.push(instances(rod, brass, plan.banners.map((f) => ({ matrix: wallMatrix(f, 0.86), cell: f.cell }))));
-  return out;
+  return hung([flags, instances(rod, brass, 100)], (plan) => plan.banners.map((f) => ({ matrix: wallMatrix(f, 0.86), cell: front(f) })));
 }
 
 /** Two rings in the wall, a heavy swag between them and a shackle hanging from each end. */
-function chains(plan: Layout): THREE.Object3D {
+function chains(): Kind {
   const parts: THREE.BufferGeometry[] = [];
   const link = (x: number, y: number, z: number, along: number, flat: boolean) =>
     parts.push(
@@ -161,11 +164,11 @@ function chains(plan: Layout): THREE.Object3D {
     link(x, y, 0.1, Math.atan2(-0.34 * 4 * (1 - 2 * t), 2 * HALF), k % 2 === 0);
   }
   const iron = dress(new THREE.MeshStandardMaterial({ color: 0xa79c8e, roughness: 0.3, metalness: 0.72 }), { hides: true });
-  return instances(mergeGeometries(parts)!.scale(1.25, 1.25, 1), iron, plan.chains.map((f) => ({ matrix: wallMatrix(f, 0.98), cell: f.cell })));
+  return hung([instances(mergeGeometries(parts)!.scale(1.25, 1.25, 1), iron, 100)], (plan) => plan.chains.map((f) => ({ matrix: wallMatrix(f, 0.98), cell: front(f) })));
 }
 
 /** A drain painted into the floor: flush stones, a dark shaft, and bars across it. */
-function grates(plan: Layout): THREE.Object3D {
+function grates(): Kind {
   const map = painted(256, 256, (g) => {
     g.fillStyle = 'rgb(62, 54, 44)';
     g.fillRect(0, 0, 256, 256);
@@ -212,10 +215,8 @@ function grates(plan: Layout): THREE.Object3D {
   });
   const flat = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2).translate(0, 0.005, 0);
   const material = dress(new THREE.MeshStandardMaterial({ map, roughness: 0.95, color: 0xb8b0a8 }), { hides: true, grime: 0.6 });
-  return instances(
-    flat,
-    material,
-    plan.grates.map((f) => ({ matrix: new THREE.Matrix4().makeTranslation(f.x + f.nx * 0.62, 0, f.z + f.nz * 0.62), cell: f.cell })),
+  return hung([instances(flat, material, 100)], (plan) =>
+    plan.grates.map((f) => ({ matrix: new THREE.Matrix4().makeTranslation(f.x + f.nx * 0.62, 0, f.z + f.nz * 0.62), cell: front(f) })),
   );
 }
 
@@ -231,7 +232,7 @@ const placed = (list: Prop[]) =>
   list.map((p) => ({ matrix: new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromAxisAngle(UP, p.turn)).setPosition(p.x, 0, p.z), cell: p.cell }));
 
 /** A stone coffin with a cross raised on its lid. */
-function tombs(plan: Layout, assets: Assets): THREE.Object3D {
+function tombs(assets: Assets): Kind {
   const box = (w: number, h: number, d: number, y: number, x = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, 0);
   const geometry = mergeGeometries([
     box(0.98, 0.08, 0.38, 0.04),
@@ -246,11 +247,11 @@ function tombs(plan: Layout, assets: Assets): THREE.Object3D {
     hides: true,
     grime: 0.7,
   });
-  return instances(geometry, stone, placed(plan.tombs));
+  return hung([instances(geometry, stone, 8)], (plan) => placed(plan.tombs));
 }
 
 /** A round shield and a long sword, left leaning where their owner put them down. */
-function arms(plan: Layout): THREE.Object3D {
+function arms(): Kind {
   const LEAN = -0.24;
   const shield = mergeGeometries([
     colour(new THREE.CylinderGeometry(0.25, 0.25, 0.045, 14).rotateX(Math.PI / 2), 0x6b241a),
@@ -273,37 +274,47 @@ function arms(plan: Layout): THREE.Object3D {
     .rotateY(0.12)
     .translate(0.2, 0, 0.13);
   const metal = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.55 }), { hides: true, grime: 0.3 });
-  return instances(mergeGeometries([shield, sword])!, metal, placed(plan.arms));
+  return hung([instances(mergeGeometries([shield, sword])!, metal, 8)], (plan) => placed(plan.arms));
 }
 
 /** Where each stub stands in a cluster: x, z, height. */
 const STUBS = [[0, 0, 0.26], [0.1, 0.03, 0.17], [-0.09, 0.05, 0.12], [0.03, 0.1, 0.08], [-0.05, -0.04, 0.19]] as const;
 
-function candles(plan: Layout): THREE.Object3D {
+function candles(): Kind {
   const geometry = mergeGeometries([
     ...STUBS.map(([x, z, h]) => colour(new THREE.CylinderGeometry(0.028, 0.034, h, 6).translate(x, h / 2, z), 0xd9c9a0)),
     colour(new THREE.CylinderGeometry(0.16, 0.19, 0.014, 9).translate(0, 0.007, 0.02), 0xab9a74),
   ])!;
   const wax = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), { hides: true });
-  return instances(geometry, wax, placed(plan.candles));
+  return hung([instances(geometry, wax, 16)], (plan) => placed(plan.candles));
 }
 
 /** The little flames on the candles that have been discovered. */
-export function candleFlames(plan: Layout, known: (cell: number) => boolean): Flame[] {
+export function candleFlames(plan: Layout): Flame[] {
   const fire = new THREE.Color(1.0, 0.45, 0.1);
-  return plan.candles
-    .filter((p) => known(p.cell))
-    .flatMap((p) =>
-      STUBS.map(([x, z, h]) => {
-        const at = new THREE.Vector3(x, h + 0.035, z).applyAxisAngle(UP, p.turn);
-        return { x: p.x + at.x, y: at.y, z: p.z + at.z, size: 0.065, colour: fire, core: new THREE.Color(0.9, 0.55, 0.15) };
-      }),
-    );
+  return plan.candles.flatMap((p) =>
+    STUBS.map(([x, z, h], k) => {
+      const at = new THREE.Vector3(x, h + 0.035, z).applyAxisAngle(UP, p.turn);
+      return { x: p.x + at.x, y: at.y, z: p.z + at.z, size: 0.065, colour: fire, core: new THREE.Color(0.9, 0.55, 0.15), seed: p.cell * 8 + k };
+    }),
+  );
 }
 
-export function createStory(plan: Layout, assets: Assets): THREE.Group {
+export function createStory(assets: Assets): { object: THREE.Group; set(plan: Layout): void; dispose(): void } {
+  const kinds = [banners(), chains(), grates(), tombs(assets), arms(), candles()];
   const group = new THREE.Group();
-  group.add(...banners(plan), chains(plan), grates(plan), tombs(plan, assets), arms(plan), candles(plan));
-  return group;
+  group.add(...kinds.flatMap((k) => k.made.map((m) => m.mesh)));
+  return {
+    object: group,
+    set: (plan) => kinds.forEach((k) => k.set(plan)),
+    dispose() {
+      // The cloth and the drain were painted here, so they are freed here.
+      for (const { mesh } of kinds.flatMap((k) => k.made)) {
+        const map = (mesh.material as THREE.MeshStandardMaterial).map;
+        if (map instanceof THREE.CanvasTexture) map.dispose();
+      }
+      disposeInstances(kinds.flatMap((k) => k.made));
+      group.removeFromParent();
+    },
+  };
 }
-

@@ -1,10 +1,11 @@
 /** The dungeon itself: flagstones, laid stone walls, broken rock tops and the table edge. */
 import * as THREE from 'three';
-import { COLS, ROWS, type Maze } from '../engine/grid';
+import { COLS, ROWS } from '../engine/grid';
 import type { Assets } from './assets';
-import { inside, stream, WALL_H, type Block, type Layout } from './layout';
-import { rockGeometry, ruins, slabs } from './rock';
-import { dress, hiddenDepth } from './shade';
+import { isFloor, isWall, type Known } from './known';
+import { front, stream, WALL_H, type Block, type Layout } from './layout';
+import { cellRock, COVER, type RockPlan, type Ruins, type Solid } from './rock';
+import { dress, hiddenDepth, type Surface } from './shade';
 import { chamfered } from './stone';
 
 const cellUv = (cell: number): [number, number] =>
@@ -13,28 +14,21 @@ const cellUv = (cell: number): [number, number] =>
 /** How bright rock stays beside the unknown, so it runs into the cover over it. */
 const DIM = 0.45;
 
-function laid(list: Block[], stone: ReturnType<typeof chamfered>, material: THREE.Material, base: THREE.Color, spread: number, tints?: (b: Block) => THREE.Color) {
+/** Room for this many stones of one kind, more than any 40 x 30 maze lays. */
+const ROOM = 6000;
+
+interface Laid {
+  mesh: THREE.InstancedMesh;
+  set(list: readonly Block[], tints?: (b: Block) => THREE.Color): void;
+}
+
+function laid(stone: ReturnType<typeof chamfered>, material: THREE.Material, base: THREE.Color, spread: number, room = ROOM): Laid {
   const geometry = stone.geometry.clone();
-  const mesh = new THREE.InstancedMesh(geometry, material, list.length);
-  const cells = new Float32Array(list.length * 2);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const tip = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const front = new THREE.Vector3(0, 0, 1);
-  const colour = new THREE.Color();
-  list.forEach((b, i) => {
-    q.setFromAxisAngle(up, b.turn).multiply(tip.setFromAxisAngle(front, b.lean ?? 0));
-    m.compose(new THREE.Vector3(b.x, b.y, b.z), q, new THREE.Vector3(...b.size));
-    mesh.setMatrixAt(i, m);
-    const warm = (b.tint * 7.31) % 1;
-    colour.copy(tints?.(b) ?? base).multiplyScalar(1 - spread / 2 + spread * b.tint);
-    colour.r *= 0.94 + warm * 0.14;
-    colour.b *= 1.06 - warm * 0.16;
-    mesh.setColorAt(i, colour);
-    cells.set(cellUv(b.cell), i * 2);
-  });
-  geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 2));
+  const mesh = new THREE.InstancedMesh(geometry, material, room);
+  const cells = new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2);
+  geometry.setAttribute('aCell', cells);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
+  mesh.count = 0;
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   mesh.customDepthMaterial = hiddenDepth();
@@ -42,154 +36,175 @@ function laid(list: Block[], stone: ReturnType<typeof chamfered>, material: THRE
   const draw = (range: { start: number; count: number }) => () => void geometry.setDrawRange(range.start, range.count);
   mesh.onBeforeShadow = draw(stone.shadow);
   mesh.onBeforeRender = draw(stone.seen);
-  return mesh;
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const tip = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const front = new THREE.Vector3(0, 0, 1);
+  const at = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  const colour = new THREE.Color();
+  return {
+    mesh,
+    set(list, tints) {
+      mesh.count = Math.min(room, list.length);
+      for (let i = 0; i < mesh.count; i++) {
+        const b = list[i]!;
+        q.setFromAxisAngle(up, b.turn).multiply(tip.setFromAxisAngle(front, b.lean ?? 0));
+        mesh.setMatrixAt(i, m.compose(at.set(b.x, b.y, b.z), q, size.set(...b.size)));
+        const warm = (b.tint * 7.31) % 1;
+        colour.copy(tints?.(b) ?? base).multiplyScalar(1 - spread / 2 + spread * b.tint);
+        colour.r *= 0.94 + warm * 0.14;
+        colour.b *= 1.06 - warm * 0.16;
+        mesh.setColorAt(i, colour);
+        cells.setXY(i, ...cellUv(b.cell));
+      }
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = cells.needsUpdate = true;
+    },
+  };
 }
 
-/** The discovered rock, and the dim cover over everything near the known that is not. */
-function rock(maze: Maze, cells: Uint8Array, maps: Assets['maps']['rubble']) {
-  const open = (c: number, r: number) => inside(c, r) && maze.cells[r * COLS + c] === 1;
-  const shown = (c: number, r: number) => inside(c, r) && cells[r * COLS + c] === 1;
-  const floorShown = (c: number, r: number) => shown(c, r) && open(c, r);
-  const around = (c: number, r: number, test: (c: number, r: number) => boolean) =>
-    [-1, 0, 1].some((y) => [-1, 0, 1].some((x) => test(c + x, r + y)));
-  const at = (cell: number) => [cell % COLS, Math.floor(cell / COLS)] as const;
+/** A mesh of loose triangles that grows its buffers only when it must. */
+export interface Soup {
+  mesh: THREE.Mesh;
+  write(parts: readonly { solid: Solid; cell: number }[]): void;
+  dispose(): void;
+}
 
-  const known = slabs().filter(({ cell }) => shown(...at(cell)) && !open(...at(cell)));
-  const solid = rockGeometry(
-    known,
-    (cell) => {
-      const [c, r] = at(cell);
-      return {
-        // Beside a room it stays under the capstones, so the walls read.
-        top: around(c, r, open) ? WALL_H + 0.04 : WALL_H + 0.5,
-        inset: [open(c - 1, r) ? 0.24 : 0, open(c + 1, r) ? 0.24 : 0, open(c, r - 1) ? 0.24 : 0, open(c, r + 1) ? 0.24 : 0],
-      };
-    },
-  );
-
-  // The cover uses only what is known: which cells are shown, and where known floor lies.
-  const far = new Float32Array(COLS * ROWS).fill(9);
-  for (let i = 0; i < far.length; i++) {
-    const [c, r] = at(i);
-    for (let y = -4; y <= 4; y++)
-      for (let x = -4; x <= 4; x++) if (shown(c + x, r + y)) far[i] = Math.min(far[i]!, Math.hypot(x, y));
-  }
-  // And how far each cell lies from known floor, where the cover must not stand like a wall.
-  const fromFloor = new Float32Array(COLS * ROWS).fill(4);
-  for (let i = 0; i < fromFloor.length; i++) {
-    const [c, r] = at(i);
-    for (let y = -3; y <= 3; y++)
-      for (let x = -3; x <= 3; x++) if (floorShown(c + x, r + y)) fromFloor[i] = Math.min(fromFloor[i]!, Math.hypot(x, y));
-  }
-  /** Smoothly between the cell centres. */
-  const sample = (field: Float32Array, x: number, z: number) => {
-    const u = x + COLS / 2 - 0.5;
-    const v = z + ROWS / 2 - 0.5;
-    const i = Math.floor(u);
-    const j = Math.floor(v);
-    const d = (c: number, r: number) => field[Math.min(ROWS - 1, Math.max(0, r)) * COLS + Math.min(COLS - 1, Math.max(0, c))]!;
-    const top = d(i, j) * (i + 1 - u) + d(i + 1, j) * (u - i);
-    const bottom = d(i, j + 1) * (i + 1 - u) + d(i + 1, j + 1) * (u - i);
-    return top * (j + 1 - v) + bottom * (v - j);
+export function createSoup(material: THREE.Material, cells = true): Soup {
+  let geometry = new THREE.BufferGeometry();
+  let room = 0;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  const sizes = { position: 3, normal: 3, color: 3, ...(cells ? { aCell: 2 } : {}) } as Record<string, number>;
+  const grow = (vertices: number) => {
+    room = Math.ceil((vertices * 1.5) / 3) * 3 + 300;
+    geometry.dispose();
+    geometry = new THREE.BufferGeometry();
+    for (const [name, size] of Object.entries(sizes)) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(room * size), size));
+    mesh.geometry = geometry;
   };
-  const unit = (v: number) => Math.max(0, Math.min(1, v));
-  const hidden = slabs().filter(({ cell }) => {
-    const [c, r] = at(cell);
-    return !shown(c, r) && far[cell]! < 4 && !around(c, r, floorShown);
-  });
-  const cover = rockGeometry(
-    hidden,
-    () => ({ top: WALL_H + 0.3, inset: [0, 0, 0, 0] }),
-    (x, z) => unit((3.6 - sample(far, x, z)) / 2.6) * unit((sample(fromFloor, x, z) - 0.9) / 1.3),
-  );
-
-  const material = (params: { unknown: number; hides: boolean; moss: boolean; take: [number, number]; fades?: boolean }, tone: number) =>
-    dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true, color: new THREE.Color(0.42, 0.4, 0.37).multiplyScalar(tone) }), {
-      maps: { ...maps, scale: 0.42, bump: 1.1 },
-      matte: true,
-      ...params,
-    });
-  const a = new THREE.Mesh(solid, material({ unknown: DIM, hides: true, moss: true, take: [0.55, 0.55] }, 1));
-  // Its cells are by definition not shown, so it is not hidden by them, and takes no torchlight.
-  const bare = cover.clone();
-  bare.deleteAttribute('aCell');
-  const b = new THREE.Mesh(bare, material({ unknown: 1, hides: false, moss: true, take: [0, 0], fades: true }, 0.75));
-  for (const mesh of [a, b]) {
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-  }
-  return [a, b];
+  grow(0);
+  return {
+    mesh,
+    write(parts) {
+      const total = parts.reduce((n, p) => n + p.solid.positions.length / 3, 0);
+      if (total > room) grow(total);
+      const array = (name: string) => geometry.getAttribute(name)?.array as Float32Array;
+      const [position, normal, color, aCell] = [array('position'), array('normal'), array('color'), array('aCell')];
+      let n = 0;
+      for (const { solid, cell } of parts) {
+        const count = solid.positions.length / 3;
+        position!.set(solid.positions, n * 3);
+        normal!.set(solid.normals, n * 3);
+        color!.set(solid.colours, n * 3);
+        if (aCell) {
+          const [u, v] = cellUv(cell);
+          for (let i = n; i < n + count; i++) {
+            aCell[i * 2] = u;
+            aCell[i * 2 + 1] = v;
+          }
+        }
+        n += count;
+      }
+      geometry.setDrawRange(0, total);
+      for (const a of Object.values(geometry.attributes)) a.needsUpdate = true;
+      mesh.visible = total > 0;
+    },
+    dispose: () => geometry.dispose(),
+  };
 }
 
 /** A flat dark bed under all the rock, so nothing shows through between stones. */
-function rockBed(maze: Maze) {
-  const positions: number[] = [];
-  const cells: number[] = [];
+function rockBed(known: Known) {
+  const out: { solid: Solid; cell: number }[] = [];
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < COLS; c++) {
-      if (maze.cells[r * COLS + c]) continue;
-      const open = (dx: number, dz: number) => maze.cells[(r + dz) * COLS + c + dx] === 1;
-      const x0 = c - COLS / 2 + (open(-1, 0) ? 0.24 : 0);
-      const x1 = c - COLS / 2 + 1 - (open(1, 0) ? 0.24 : 0);
-      const z0 = r - ROWS / 2 + (open(0, -1) ? 0.24 : 0);
-      const z1 = r - ROWS / 2 + 1 - (open(0, 1) ? 0.24 : 0);
-      for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z0], [x0, z1], [x1, z1]] as const) {
-        positions.push(x, WALL_H - 0.42, z);
-        cells.push(...cellUv(r * COLS + c));
-      }
+      if (!isWall(known, c, r)) continue;
+      const open = (dx: number, dz: number) => (isFloor(known, c + dx, r + dz) ? 0.24 : 0);
+      const x0 = c - COLS / 2 + open(-1, 0);
+      const x1 = c - COLS / 2 + 1 - open(1, 0);
+      const z0 = r - ROWS / 2 + open(0, -1);
+      const z1 = r - ROWS / 2 + 1 - open(0, 1);
+      const positions = new Float32Array([[x0, z0], [x0, z1], [x1, z0], [x1, z0], [x0, z1], [x1, z1]].flatMap(([x, z]) => [x!, WALL_H - 0.42, z!]));
+      const up = new Float32Array(18);
+      for (let i = 1; i < 18; i += 3) up[i] = 1;
+      out.push({ solid: { positions, normals: up, colours: new Float32Array(18).fill(1) }, cell: r * COLS + c });
     }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('aCell', new THREE.Float32BufferAttribute(cells, 2));
-  g.computeVertexNormals();
-  return g;
+  return out;
 }
 
-export function createMasonry(maze: Maze, plan: Layout, assets: Assets, cells: Uint8Array): THREE.Group {
+export interface Masonry {
+  object: THREE.Group;
+  /** Lays the stones of `plan`, with what has fallen on the rock. */
+  stones(plan: Layout, fallen: Ruins, known: Known): void;
+  /** Cuts the rock and cover to `plan`. */
+  rock(plan: RockPlan): void;
+  /** What the new shape replaces, shown while it fades away. */
+  leaving(cells: ReadonlyMap<number, Leaving>): void;
+  dispose(): void;
+}
+
+/** What one cell held before its rock changed, shown while it fades away. */
+export interface Leaving {
+  rock?: Solid;
+  /** Its colours already dimmed as they last looked. */
+  cover?: Solid;
+}
+
+export function createMasonry(assets: Assets): Masonry {
   const object = new THREE.Group();
   const { block, floor, rubble, dressed } = assets.maps;
-  const textured = (maps: typeof block, scale: number, options: { hides?: boolean; grime?: number; matte?: boolean }, params: THREE.MeshStandardMaterialParameters = {}) =>
-    dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...params }), {
-      maps: { ...maps, scale },
-      ...options,
-    });
+  const materials: THREE.Material[] = [];
+  const textured = (maps: typeof block, scale: number, options: { hides?: boolean; grime?: number; matte?: boolean }, params: THREE.MeshStandardMaterialParameters = {}) => {
+    const material = dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...params }), { maps: { ...maps, scale }, ...options });
+    materials.push(material);
+    return material;
+  };
 
   const faced = chamfered(1);
   const whole = chamfered(2, true);
   const wallStone = textured({ ...dressed, bump: 1.15 } as typeof block, 0.21, { hides: true, grime: 1 });
   const capStone = textured({ ...block, bump: 0.6 } as typeof block, 0.45, { hides: true });
   const warm = new THREE.Color(1.05, 0.96, 0.84);
-  object.add(laid(plan.blocks.filter((b) => !b.solid), faced, wallStone, warm, 0.75));
-  object.add(laid(plan.blocks.filter((b) => b.solid && (b.needs === undefined || cells[b.needs])), whole, wallStone, warm, 0.6));
+  const faces = laid(faced, wallStone, warm, 0.75);
+  const corners = laid(whole, wallStone, warm, 0.6, 3000);
 
   // Dark mortar behind the stones, so no gap looks into a void.
-  const mortar: Block[] = plan.faces.map((f) => ({
-    x: f.x - f.nx * 0.2,
-    y: WALL_H / 2,
-    z: f.z - f.nz * 0.2,
-    turn: Math.atan2(f.nx, f.nz),
-    size: [1.0, WALL_H, 0.08],
-    variant: 0,
-    tint: 0.5,
-    cell: f.cell,
-  }));
   const slab = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
   const all = { start: 0, count: slab.getAttribute('position').count };
-  const behind = laid(mortar, { geometry: slab, seen: all, shadow: all }, textured(rubble, 0.8, { hides: true, grime: 1, matte: true }), new THREE.Color(0.12, 0.1, 0.085), 0);
-  behind.castShadow = false;
-  object.add(behind);
+  const behind = laid({ geometry: slab, seen: all, shadow: all }, textured(rubble, 0.8, { hides: true, grime: 1, matte: true }), new THREE.Color(0.12, 0.1, 0.085), 0, 3000);
+  behind.mesh.castShadow = false;
 
-  const bed = new THREE.Mesh(rockBed(maze), dress(new THREE.MeshStandardMaterial({ color: 0x0d0b09, roughness: 1 }), { hides: true, take: [0.4, 0.4] }));
-  bed.frustumCulled = false;
-  object.add(bed);
-  object.add(...rock(maze, cells, rubble));
+  const bedMaterial = dress(new THREE.MeshStandardMaterial({ color: 0x0d0b09, roughness: 1 }), { hides: true, take: [0.4, 0.4] });
+  materials.push(bedMaterial);
+  const bed = createSoup(bedMaterial);
+  bed.mesh.receiveShadow = false;
+
+  const rockMaterial = (surface: Surface, tone: number) => {
+    const material = dress(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true, color: new THREE.Color(0.42, 0.4, 0.37).multiplyScalar(tone) }), {
+      maps: { ...rubble, scale: 0.42, bump: 1.1 },
+      matte: true,
+      moss: true,
+      ...surface,
+    });
+    materials.push(material);
+    return material;
+  };
+  const known_: Surface = { unknown: DIM, take: [0.55, 0.55], hides: true };
+  // The cover takes no torchlight; what it says nothing about stays hidden.
+  const over: Surface = { unknown: 1, take: [0, 0], fades: true };
+  const rock = createSoup(rockMaterial({ ...known_, rock: 'in' }, 1));
+  const cover = createSoup(rockMaterial({ ...over, cover: true }, 0.75), false);
+  const rockOut = createSoup(rockMaterial({ ...known_, rock: 'out' }, 1));
+  const coverOut = createSoup(rockMaterial({ ...over, hides: true, rock: 'out' }, 0.75));
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(COLS, ROWS).rotateX(-Math.PI / 2),
     textured(floor, 0.27, { grime: 1 }, { color: new THREE.Color(0.92, 0.86, 0.8), roughness: 0.92 }),
   );
   ground.receiveShadow = true;
-  object.add(ground);
 
   // ---- the table edge: a kerb of great dressed stones round the whole board ----
   const random = stream(99);
@@ -230,23 +245,67 @@ export function createMasonry(maze: Maze, plan: Layout, assets: Assets, cells: U
         }),
       );
   // Capstones, the table edge and the ruins on the rock share one stone.
-  const { stones: fallen, drums } = ruins(maze);
   const capped = new THREE.Color(0.66, 0.63, 0.58);
   const edge = new THREE.Color(0.32, 0.31, 0.3);
   const ruined = new THREE.Color(0.48, 0.46, 0.41);
   const isEdge = new Set(kerb);
-  const isRuin = new Set(fallen);
-  object.add(laid([...plan.caps, ...kerb, ...fallen], whole, capStone, capped, 0.45, (b) => (isEdge.has(b) ? edge : isRuin.has(b) ? ruined : capped)));
+  const caps = laid(whole, capStone, capped, 0.45);
   const round = new THREE.CylinderGeometry(0.46, 0.5, 1, 9).toNonIndexed();
   const sides = { start: 0, count: round.getAttribute('position').count };
-  const columns = laid(drums, { geometry: round, seen: sides, shadow: sides }, capStone, ruined, 0.45);
-  columns.castShadow = false;
-  object.add(columns);
-  const under = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x010101 }),
-  );
+  const columns = laid({ geometry: round, seen: sides, shadow: sides }, capStone, ruined, 0.45, 900);
+  columns.mesh.castShadow = false;
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x010101 }));
   under.position.y = -0.05;
-  object.add(under);
-  return object;
+
+  const stonework = [faces, corners, behind, caps, columns];
+  const soups = [bed, rock, cover, rockOut, coverOut];
+  object.add(faces.mesh, corners.mesh, behind.mesh, bed.mesh, rock.mesh, cover.mesh, rockOut.mesh, coverOut.mesh, ground, caps.mesh, columns.mesh, under);
+
+  return {
+    object,
+    stones(plan, fallen, known) {
+      faces.set(plan.blocks.filter((b) => !b.solid));
+      corners.set(plan.blocks.filter((b) => b.solid));
+      behind.set(
+        plan.faces.map((f) => ({
+          x: f.x - f.nx * 0.2,
+          y: WALL_H / 2,
+          z: f.z - f.nz * 0.2,
+          turn: Math.atan2(f.nx, f.nz),
+          size: [1.0, WALL_H, 0.08],
+          variant: 0,
+          tint: 0.5,
+          cell: front(f),
+        })),
+      );
+      const isRuin = new Set(fallen.stones);
+      caps.set([...plan.caps, ...kerb, ...fallen.stones], (b) => (isEdge.has(b) ? edge : isRuin.has(b) ? ruined : capped));
+      columns.set(fallen.drums);
+      bed.write(rockBed(known));
+    },
+    rock(plan) {
+      rock.write([...plan.rock].map(([cell, trim]) => ({ cell, solid: cellRock(cell, trim) })));
+      cover.write([...plan.cover].map((cell) => ({ cell, solid: cellRock(cell, COVER) })));
+    },
+    leaving(changing) {
+      rockOut.write([...changing].flatMap(([cell, l]) => (l.rock ? [{ cell, solid: l.rock }] : [])));
+      coverOut.write([...changing].flatMap(([cell, l]) => (l.cover ? [{ cell, solid: l.cover }] : [])));
+    },
+    dispose() {
+      for (const s of stonework) {
+        s.mesh.geometry.dispose();
+        (s.mesh.customDepthMaterial as THREE.Material).dispose();
+        s.mesh.dispose();
+      }
+      soups.forEach((s) => s.dispose());
+      materials.forEach((m) => m.dispose());
+      for (const mesh of [ground, under]) mesh.geometry.dispose();
+      (under.material as THREE.Material).dispose();
+      faced.geometry.dispose();
+      whole.geometry.dispose();
+      slab.dispose();
+      round.dispose();
+      object.removeFromParent();
+    },
+  };
 }

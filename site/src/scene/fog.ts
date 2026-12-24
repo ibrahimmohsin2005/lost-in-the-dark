@@ -1,120 +1,186 @@
 /**
- * What the robots have discovered, eased in over 400 ms, and the drifting mist
- * over everything else. The surface shaders do the hiding; see materials.ts.
+ * What has been discovered, per explorer, and the darkness over everything else:
+ * the soft edge of the known, the distances that shade the rock cover, and the
+ * low mist. All of it eases, so nothing pops into view.
  */
 import * as THREE from 'three';
 import { COLS, ROWS } from '../engine/grid';
+import { createMist } from '../dungeon/flames';
+import { blankKnown, UNKNOWN, unionKnown, type Known } from '../dungeon/known';
+import { rockPlan } from '../dungeon/rock';
+import { uniforms } from '../dungeon/shade';
 import { LIT_H, LIT_W } from './lights';
-import { FIELD, MIST_LAYER, uniforms } from './materials';
-
-export const KNOWN_EASE_MS = 400;
-const BURN_MS = 2500;
-const MIST_HEIGHT = 0.75; // below the wall tops, so found walls stand out of it
 
 export type Slot = 0 | 1 | 2 | 3;
 
 export interface Fog {
-  /** A sheet of mist above unknown ground, which gives the fog its depth. */
-  object: THREE.Mesh;
+  /** Mist lying over what nobody has seen. */
+  object: THREE.Group;
+  /** What one explorer knows; the scene reads nothing else about the maze. */
   setKnown(robot: Slot, known: Uint8Array): void;
+  /** Whose knowledge is shown. */
   setView(mask: [number, number, number, number]): void;
+  /** Lifts the mist, for the end of a race. */
   burnAway(): void;
+  /** What the chosen explorers know between them. */
+  readonly known: Known;
+  /** Goes up every time `known` changes. */
+  readonly version: number;
+  readonly soft: THREE.DataTexture;
+  /** Starts easing the darkness to match `known`, once the stone for it is in place. */
+  reveal(known?: Known): void;
+  /** Jumps to the end of any easing. */
+  settle(): void;
   /** Advances the easing and the drift; dt is in seconds. */
   update(dt: number): void;
+  /** How many of the three mist layers are drawn. */
+  setLayers(count: number): void;
   dispose(): void;
 }
 
-/** A texture of one byte per robot, laid over the board. */
-export function createFieldTexture(data: Uint8Array): THREE.DataTexture {
-  const texture = new THREE.DataTexture(data, LIT_W, LIT_H);
-  texture.magFilter = texture.minFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
+const EASE = 8; // per second: most of the way in 0.3 s
+const BURN_S = 2.5;
+const PER = LIT_W / COLS;
+
+/** The known cells as a mask on 4 px texels, blurred to a soft shore. */
+function shore(known: Known, out: Float32Array) {
+  const flat = new Float32Array(LIT_W * LIT_H);
+  for (let i = 0; i < known.length; i++) {
+    if (known[i] === UNKNOWN) continue;
+    const c = i % COLS;
+    const r = Math.floor(i / COLS);
+    for (let y = 0; y < PER; y++) flat.fill(1, (r * PER + y) * LIT_W + c * PER, (r * PER + y) * LIT_W + (c + 1) * PER);
+  }
+  const across = new Float32Array(LIT_W * LIT_H);
+  out.set(flat);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < LIT_H; j++) {
+      const row = j * LIT_W;
+      for (let i = 0; i < LIT_W; i++) across[row + i] = out[row + Math.max(0, i - 1)]! + out[row + i]! + out[row + Math.min(LIT_W - 1, i + 1)]!;
+    }
+    for (let j = 0; j < LIT_H; j++) {
+      const up = Math.max(0, j - 1) * LIT_W;
+      const down = Math.min(LIT_H - 1, j + 1) * LIT_W;
+      for (let i = 0; i < LIT_W; i++) out[j * LIT_W + i] = (across[up + i]! + across[j * LIT_W + i]! + across[down + i]!) / 9;
+    }
+  }
 }
 
-const MIST_VERTEX = /* glsl */ `
-varying vec3 vWorld;
-void main() {
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vWorld = world.xyz;
-  gl_Position = projectionMatrix * viewMatrix * world;
+/** A value on its way to a goal. */
+function eased(size: number, start: number, write: (value: Float32Array) => void) {
+  const value = new Float32Array(size).fill(start);
+  const goal = value.slice();
+  let moving = false;
+  write(value);
+  return {
+    goal,
+    go: () => void (moving = true),
+    step(share: number) {
+      if (!moving) return;
+      moving = false;
+      for (let i = 0; i < size; i++) {
+        const d = goal[i]! - value[i]!;
+        if (d === 0) continue;
+        if (share >= 1 || Math.abs(d) < 0.01) value[i] = goal[i]!;
+        else {
+          value[i]! += d * share;
+          moving = true;
+        }
+      }
+      write(value);
+    },
+  };
 }
-`;
-
-const MIST_FRAGMENT = /* glsl */ `
-varying vec3 vWorld;
-${FIELD}
-void main() {
-  float unknown = (1.0 - knownAt(vWorld.xz)) * boardAt(vWorld.xz) * uFog;
-  if (unknown < 0.01) discard;
-  // Stretched along the drift, so the upper layer reads as wisps over the deeper bank.
-  float m = smoothstep(0.46, 0.8, mist(vWorld.xz * vec2(1.2, 1.65) + 11.0));
-  gl_FragColor = vec4(vec3(52.0, 74.0, 118.0) / 255.0, m * unknown * unknown * 0.44);
-}
-`;
 
 export function createFog(): Fog {
-  const data = new Uint8Array(LIT_W * LIT_H * 4);
-  const target = new Uint8Array(LIT_W * LIT_H * 4);
-  const texture = createFieldTexture(data);
-  uniforms.uKnown.value = texture;
+  const all = [blankKnown(), blankKnown(), blankKnown(), blankKnown()];
+  const mask = [1, 1, 1, 1];
+  const known = blankKnown();
+  let version = 0;
 
-  const object = new THREE.Mesh(
-    new THREE.PlaneGeometry(COLS + 8, ROWS + 8).rotateX(-Math.PI / 2),
-    new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: MIST_VERTEX,
-      fragmentShader: MIST_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  object.position.y = MIST_HEIGHT;
-  object.renderOrder = 2;
-  object.layers.set(MIST_LAYER); // the stage's camera decides whether it shows
+  const softTexture = new THREE.DataTexture(new Uint8Array(LIT_W * LIT_H), LIT_W, LIT_H, THREE.RedFormat);
+  softTexture.magFilter = softTexture.minFilter = THREE.LinearFilter;
+  const soft = eased(LIT_W * LIT_H, 0, (v) => {
+    const bytes = softTexture.image.data as Uint8Array;
+    for (let i = 0; i < v.length; i++) bytes[i] = v[i]! * 255;
+    softTexture.needsUpdate = true;
+  });
 
-  let easing = false;
-  let burning = false;
+  const fieldTexture = new THREE.DataTexture(new Uint16Array(COLS * ROWS * 2), COLS, ROWS, THREE.RGFormat, THREE.HalfFloatType);
+  fieldTexture.magFilter = fieldTexture.minFilter = THREE.LinearFilter;
+  const nothing = rockPlan(blankKnown()).field;
+  const field = eased(COLS * ROWS * 2, 0, (v) => {
+    const half = fieldTexture.image.data as Uint16Array;
+    for (let i = 0; i < v.length; i++) half[i] = THREE.DataUtils.toHalfFloat(v[i]!);
+    fieldTexture.needsUpdate = true;
+  });
+  field.goal.set(nothing);
+  field.go();
+  field.step(1);
+
+  uniforms.uSoft.value = softTexture;
+  uniforms.uField.value = fieldTexture;
+
+  const object = createMist();
+  const layers = object.children as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[];
+  const alphas = layers.map((m) => m.material.uniforms.uAlpha!.value as number);
+  let burn: number | undefined;
+
+  const join = () => {
+    const next = unionKnown(all, mask);
+    if (next.every((v, i) => v === known[i])) return;
+    known.set(next);
+    version++;
+  };
 
   return {
     object,
-    setKnown(robot, known) {
-      for (let i = 0; i < known.length; i++) target[i * 4 + robot] = known[i] ? 255 : 0;
-      easing = true;
+    known,
+    soft: softTexture,
+    get version() {
+      return version;
     },
-    setView(mask) {
-      uniforms.uView.value.set(...mask);
+    setKnown(robot, next) {
+      all[robot]!.set(next);
+      join();
+    },
+    setView(next) {
+      mask.splice(0, 4, ...next);
+      join();
     },
     burnAway() {
-      burning = true;
+      burn ??= 0;
+    },
+    reveal(shown = known) {
+      shore(shown, soft.goal);
+      field.goal.set(rockPlan(shown).field);
+      soft.go();
+      field.go();
+    },
+    settle() {
+      soft.step(1);
+      field.step(1);
     },
     update(dt) {
-      uniforms.uTime.value += dt;
-      if (burning) {
-        uniforms.uBurn.value = Math.min(1, uniforms.uBurn.value + (dt * 1000) / BURN_MS);
-        burning = uniforms.uBurn.value < 1;
+      const share = 1 - Math.exp(-EASE * dt);
+      soft.step(share);
+      field.step(share);
+      if (burn !== undefined && burn < 1) {
+        burn = Math.min(1, burn + dt / BURN_S);
+        layers.forEach((m, i) => (m.material.uniforms.uAlpha!.value = alphas[i]! * (1 - burn!)));
       }
-      if (!easing) return;
-      const step = Math.round((255 * dt * 1000) / KNOWN_EASE_MS);
-      if (step <= 0) return;
-      easing = false;
-      for (let i = 0; i < data.length; i++) {
-        const want = target[i]!;
-        const have = data[i]!;
-        if (have === want) continue;
-        data[i] = have < want ? Math.min(want, have + step) : Math.max(want, have - step);
-        if (data[i] !== want) easing = true;
-      }
-      texture.needsUpdate = true;
+    },
+    setLayers(count) {
+      layers.forEach((m, i) => (m.visible = i < count));
     },
     dispose() {
       object.removeFromParent();
-      object.geometry.dispose();
-      (object.material as THREE.Material).dispose();
-      texture.dispose();
-      if (uniforms.uKnown.value === texture) uniforms.uKnown.value = null;
-      uniforms.uBurn.value = 0;
-      uniforms.uView.value.set(1, 1, 1, 1);
+      for (const m of layers) {
+        m.geometry.dispose();
+        m.material.dispose();
+      }
+      softTexture.dispose();
+      fieldTexture.dispose();
     },
   };
 }

@@ -1,297 +1,266 @@
+/**
+ * The masonry, rock and props of everything known, rebuilt as more is found or
+ * walls change. A rebuild is spread over two frames: laid stone and props first,
+ * then the rock. What is new dissolves in; rock that changes shape dissolves over.
+ */
 import * as THREE from 'three';
-import { COLS, ROWS, type Maze } from '../engine/grid';
-import { createCellTexture, createWallMaterial, GLOW_LAYER, REFLECTION_LAYER, uniforms, WALL_HEIGHT } from './materials';
+import { COLS, ROWS } from '../engine/grid';
+import type { Assets } from '../dungeon/assets';
+import { blankKnown, FLOOR, inside, UNKNOWN, WALL, type Known } from '../dungeon/known';
+import { layout, type Layout } from '../dungeon/layout';
+import { createMasonry, type Leaving } from '../dungeon/masonry';
+import { createProps } from '../dungeon/props';
+import { cellRock, COVER, rockPlan, ruins, type RockPlan, type Ruins, type Solid } from '../dungeon/rock';
+import { uniforms } from '../dungeon/shade';
+import { createStory } from '../dungeon/story';
 
-export interface Cell {
-  c: number;
-  r: number;
-}
-
+/** `drop` and `smash` will fall and break; until then every change is shown the same way. */
 export type SetMode = 'drop' | 'smash' | 'instant';
 
 export interface Walls {
   object: THREE.Group;
-  rise(): Promise<void>;
+  /** What stands now. */
+  readonly plan: Layout;
+  /** The knowledge it was built from. */
+  readonly built: Known;
+  /** Build for this knowledge, over the next calls of `step`. */
+  setKnown(known: Known): void;
+  /** One cell becomes wall or floor, known from now on. */
   setCell(c: number, r: number, wall: boolean, mode: SetMode): void;
-  /** Advances the animations; dt is in seconds. */
+  /** Does one stage of a waiting rebuild; true when it has just finished one. */
+  step(): boolean;
+  /** Advances the fading; dt is in seconds. */
   update(dt: number): void;
-  /** Holds the rise at a moment, for screenshots. */
-  seek(ms: number): void;
-  /** Blocks drawn when nothing is moving. */
-  count(): number;
-  /** Frees the GPU resources; the walls cannot be used afterwards. */
+  /** Fades everything known in from nothing. */
+  rise(): Promise<void>;
+  /** Finishes any rebuild and fading at once. */
+  settle(): void;
   dispose(): void;
 }
 
-const CHALK_MS = 1000;
-const GROW_AFTER = 700; // the first walls start while the last chalk is still drawing
-const DELAY_PER_CELL = 45;
-const GROW_MS = 600;
-const FARTHEST = Math.hypot(COLS / 2, ROWS / 2);
-const LIGHTS_AT = GROW_AFTER + FARTHEST * DELAY_PER_CELL + GROW_MS + 450;
-const LIGHTS_MS = 1300;
-export const RISE_MS = Math.ceil(LIGHTS_AT + LIGHTS_MS);
-const DROP_MS = 520;
-const SMASH_MS = 320;
-const DROP_HEIGHT = 7;
-const FALL = 0.65; // share of the drop spent in the air; the rest is the bounce
+const FADE_S = 0.45;
 
-/** North, east, south, west. */
-const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
-/** North-east, south-east, south-west, north-west. */
-const DIAGONALS = [[1, -1], [1, 1], [-1, 1], [-1, -1]] as const;
-
-/** What is left once the lights are out: known ground stays readable at 12%. */
-const DARK_ROOM = 0.12;
-const DARK_EDGE = 0.12;
-
-const inside = (c: number, r: number) => c >= 0 && r >= 0 && c < COLS && r < ROWS;
-
-/**
- * The walls within 2 cells of a free cell, and any rock sealed inside them, so a
- * thick island is not hollow. Rock further out is never seen.
- */
-export function wallCells({ cells }: Pick<Maze, 'cells'>): Cell[] {
-  const near = new Uint8Array(COLS * ROWS);
-  for (let i = 0; i < near.length; i++) {
-    if (!cells[i]) continue;
-    const c = i % COLS;
-    const r = Math.floor(i / COLS);
-    for (let y = r - 2; y <= r + 2; y++)
-      for (let x = c - 2; x <= c + 2; x++) if (inside(x, y)) near[y * COLS + x] = 1;
-  }
-  // Flood the far rock in from the border; whatever it cannot reach is sealed in.
-  const outer = new Uint8Array(COLS * ROWS);
-  const queue: number[] = [];
-  const flood = (c: number, r: number) => {
-    const i = r * COLS + c;
-    if (!inside(c, r) || near[i] || outer[i]) return;
-    outer[i] = 1;
-    queue.push(i);
+/** How bright the cover lies at a spot; the shader does the same sum. */
+function coverShade(field: Float32Array, x: number, z: number) {
+  const u = x + COLS / 2 - 0.5;
+  const v = z + ROWS / 2 - 0.5;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const read = (k: number) => {
+    const d = (c: number, r: number) => field[(Math.min(ROWS - 1, Math.max(0, r)) * COLS + Math.min(COLS - 1, Math.max(0, c))) * 2 + k]!;
+    const top = d(i, j) * (i + 1 - u) + d(i + 1, j) * (u - i);
+    const bottom = d(i, j + 1) * (i + 1 - u) + d(i + 1, j + 1) * (u - i);
+    return top * (j + 1 - v) + bottom * (v - j);
   };
-  for (let c = 0; c < COLS; c++) [0, ROWS - 1].forEach((r) => flood(c, r));
-  for (let r = 0; r < ROWS; r++) [0, COLS - 1].forEach((c) => flood(c, r));
-  for (let i = queue.pop(); i !== undefined; i = queue.pop())
-    for (const [dc, dr] of SIDES) flood((i % COLS) + dc, Math.floor(i / COLS) + dr);
+  const unit = (a: number) => Math.max(0, Math.min(1, a));
+  return unit((3.6 - read(0)) / 2.6) * unit((read(1) - 0.9) / 1.3);
+}
 
-  const out: Cell[] = [];
-  for (let i = 0; i < outer.length; i++)
-    if (!cells[i] && !outer[i]) out.push({ c: i % COLS, r: Math.floor(i / COLS) });
+/** A cover cell as it last looked, its shading painted on. */
+function dimmed(cell: number, field: Float32Array): Solid {
+  const solid = cellRock(cell, COVER);
+  const colours = solid.colours.slice();
+  for (let i = 0; i < colours.length; i += 3) {
+    const k = coverShade(field, solid.positions[i]!, solid.positions[i + 2]!);
+    for (let n = 0; n < 3; n++) colours[i + n]! *= k;
+  }
+  return { ...solid, colours };
+}
+
+const trimOf = (plan: RockPlan, cell: number) => {
+  const trim = plan.rock.get(cell);
+  return trim ? `${trim.top}:${trim.inset}` : plan.cover.has(cell) ? 'cover' : '';
+};
+
+/** Cells whose rock or cover is not what it was. */
+export function changedRock(before: RockPlan, after: RockPlan): Set<number> {
+  const out = new Set<number>();
+  for (let cell = 0; cell < COLS * ROWS; cell++) if (trimOf(before, cell) !== trimOf(after, cell)) out.add(cell);
   return out;
 }
 
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
-const smooth = (v: number) => clamp(v) * clamp(v) * (3 - 2 * clamp(v));
-const overshoot = (v: number) => 1 + 2.4 * (v - 1) ** 3 + 1.4 * (v - 1) ** 2;
-/** A repeatable 0..1 value per cell. */
-const hash = (i: number) => {
-  const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
-
-export function createWalls(maze: Maze): Walls {
-  const cells = maze.cells.slice();
-  const total = COLS * ROWS;
-  const data = new Uint8Array(total * 4);
-  const texture = createCellTexture(data);
-  uniforms.uCells.value = texture;
-
-  const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const attribute = (name: string, size: number) => {
-    const a = new THREE.InstancedBufferAttribute(new Float32Array(total * size), size);
-    a.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute(name, a);
-    return a;
-  };
-  const open = attribute('aOpen', 4);
-  const corner = attribute('aCorner', 4);
-  const tone = attribute('aTone', 1);
-
-  const mesh = new THREE.InstancedMesh(geometry, createWallMaterial(), total);
-  const mirror = new THREE.InstancedMesh(geometry, createWallMaterial(true), total);
-  mirror.instanceMatrix = mesh.instanceMatrix;
-  mirror.scale.y = -1;
-  mirror.layers.set(REFLECTION_LAYER); // the stage's camera decides whether it shows
-  // Depth only, on the glow layer: walls hide the glow of what stands behind them.
-  const blind = createWallMaterial();
-  blind.colorWrite = false;
-  const occluder = new THREE.InstancedMesh(geometry, blind, total);
-  occluder.instanceMatrix = mesh.instanceMatrix;
-  occluder.layers.set(GLOW_LAYER);
-  mesh.frustumCulled = mirror.frustumCulled = occluder.frustumCulled = false;
-  const object = new THREE.Group();
-  object.add(mesh, mirror, occluder);
-
-  /** `from` is how high a block was when it began to break. */
-  const moving = new Map<number, { mode: 'drop' | 'smash'; t: number; from: number }>();
-  let time = RISE_MS;
-  let playing = false;
-  let finish: (() => void) | undefined;
-  const matrix = new THREE.Matrix4();
-
-  /** How far through the rise a cell stands: 0 flat, 1 full, a little over in between. */
-  const grown = (i: number) => {
-    const distance = Math.hypot((i % COLS) - (COLS - 1) / 2, Math.floor(i / COLS) - (ROWS - 1) / 2);
-    const v = clamp((time - GROW_AFTER - distance * DELAY_PER_CELL) / GROW_MS);
-    return v <= 0 ? 0 : overshoot(v);
-  };
-
-  const airborne = (i: number) => {
-    const anim = moving.get(i);
-    return anim?.mode === 'drop' && anim.t < FALL * DROP_MS;
-  };
-  const dropLift = (t: number) => DROP_HEIGHT * (1 - clamp(t / DROP_MS / FALL) ** 2);
-
-  /** Which blocks stand; recomputed only after an edit or a landing. */
-  let layout: { falling: string; seen: Uint8Array; drawn: Set<number> } | undefined;
-  const standing = () => {
-    const aloft = [...moving.keys()].filter(airborne);
-    const falling = aloft.join();
-    if (layout?.falling !== falling) {
-      // The floor and the neighbours treat a falling block's cell as still free.
-      const seen = cells.slice();
-      for (const i of aloft) seen[i] = 1;
-      layout = { falling, seen, drawn: new Set(wallCells({ cells: seen }).map(({ c, r }) => r * COLS + c)) };
-    }
-    return layout;
-  };
-
-  const write = () => {
-    const { seen, drawn } = standing();
-    const isDrawn = (c: number, r: number) => inside(c, r) && drawn.has(r * COLS + c);
-    const isFree = (c: number, r: number) => inside(c, r) && seen[r * COLS + c] === 1;
-    let n = 0;
-    data.fill(0);
-    for (let i = 0; i < total; i++) {
-      const c = i % COLS;
-      const r = Math.floor(i / COLS);
-      const anim = moving.get(i);
-      const falling = airborne(i);
-      data[i * 4 + 1] = drawn.has(i) ? 255 : 0;
-      data[i * 4 + 2] = seen[i] ? 255 : 0;
-      if (!drawn.has(i) && !falling && anim?.mode !== 'smash') continue;
-
-      let height = WALL_HEIGHT * (1 + (hash(i) - 0.5) * 0.045) * grown(i);
-      let lift = 0;
-      let width = 1;
-      let shade = height / WALL_HEIGHT;
-      if (anim?.mode === 'drop') {
-        const v = anim.t / DROP_MS;
-        lift = dropLift(anim.t);
-        const bounce = v > FALL ? Math.sin(((v - FALL) / (1 - FALL)) * Math.PI) : 0;
-        height *= 1 - 0.14 * bounce;
-        if (falling) shade = 0;
-      } else if (anim?.mode === 'smash') {
-        const v = anim.t / SMASH_MS;
-        lift = anim.from * (1 - smooth(v));
-        height *= 1 - smooth(v);
-        width = 1 - 0.35 * v;
-        shade = anim.from > 0 ? 0 : height / WALL_HEIGHT;
-      }
-      data[i * 4] = 255 * clamp(shade);
-      if (height < 0.004) continue;
-
-      matrix.makeScale(width, height, width).setPosition(c - (COLS - 1) / 2, lift, r - (ROWS - 1) / 2);
-      mesh.setMatrixAt(n, matrix);
-      SIDES.forEach(([dc, dr], k) => {
-        const x = c + dc;
-        const y = r + dr;
-        // A block in the air is lit all round, except against others falling with it.
-        open.array[n * 4 + k] = falling
-          ? Number(!(inside(x, y) && airborne(y * COLS + x)))
-          : isFree(x, y) ? 1 : isDrawn(x, y) ? 0 : 0.3;
-      });
-      DIAGONALS.forEach(([dc, dr], k) => {
-        const inner = !falling && isFree(c + dc, r + dr) && !isFree(c + dc, r) && !isFree(c, r + dr);
-        corner.array[n * 4 + k] = inner ? 1 : 0;
-      });
-      tone.array[n] = hash(i + 4096) - 0.5;
-      n++;
-    }
-    mesh.count = mirror.count = occluder.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    open.needsUpdate = corner.needsUpdate = tone.needsUpdate = true;
-    texture.needsUpdate = true;
-  };
-
-  const light = () => {
-    const out = smooth((time - LIGHTS_AT) / LIGHTS_MS);
-    uniforms.uRoom.value = 1 + (DARK_ROOM - 1) * out;
-    uniforms.uEdge.value = 1 + (DARK_EDGE - 1) * out;
-    uniforms.uChalkRadius.value = (time / CHALK_MS) * (FARTHEST + 2);
-    // Chalk lights up first, then dims as the stone takes over.
-    uniforms.uChalk.value = time >= RISE_MS ? 0 : 1 - smooth((time - 1500) / 1300);
-  };
-
-  /** Resolves a waiting rise(), whether it ran its course or was cut short. */
-  const settle = () => {
-    finish?.();
-    finish = undefined;
-  };
-
-  const show = (ms: number) => {
-    time = Math.min(ms, RISE_MS);
-    light();
-    write();
-    if (time >= RISE_MS) {
-      playing = false;
-      settle();
-    }
-  };
-
-  show(0);
-
+/** Where walls are, blurred, for the shade and grime at their feet. */
+function createWallBlur() {
+  const S = 8;
+  const sharp = typeof document === 'undefined' ? undefined : document.createElement('canvas');
+  const soft = typeof document === 'undefined' ? undefined : document.createElement('canvas');
+  for (const c of [sharp, soft]) if (c) [c.width, c.height] = [COLS * S, ROWS * S];
+  const texture = soft ? new THREE.CanvasTexture(soft) : new THREE.Texture();
+  texture.flipY = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
   return {
-    object,
-    rise() {
-      settle();
-      playing = true;
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-        show(0);
+    texture,
+    paint(known: Known) {
+      if (!sharp || !soft) return;
+      const s = sharp.getContext('2d')!;
+      s.fillStyle = '#000';
+      s.fillRect(0, 0, sharp.width, sharp.height);
+      s.fillStyle = '#fff';
+      known.forEach((v, i) => {
+        if (v === WALL) s.fillRect((i % COLS) * S, Math.floor(i / COLS) * S, S, S);
       });
+      const g = soft.getContext('2d')!;
+      g.filter = `blur(${S * 0.3}px)`;
+      g.drawImage(sharp, 0, 0);
+      texture.needsUpdate = true;
     },
-    setCell(c, r, wall, mode) {
-      if (!inside(c, r) || Boolean(cells[r * COLS + c]) !== wall) return;
-      const i = r * COLS + c;
-      cells[i] = wall ? 0 : 1;
-      layout = undefined;
-      const before = moving.get(i);
-      moving.delete(i);
-      if (mode !== 'instant' && mode === (wall ? 'drop' : 'smash')) {
-        const from = before?.mode === 'drop' && mode === 'smash' ? dropLift(before.t) : 0;
-        moving.set(i, { mode, t: 0, from });
+  };
+}
+
+export function createWalls(assets: Assets): Walls {
+  const masonry = createMasonry(assets);
+  const props = createProps(assets);
+  const story = createStory(assets);
+  const object = new THREE.Group();
+  object.add(masonry.object, props.object, story.object);
+
+  const blur = createWallBlur();
+  uniforms.uWallBlur.value = blur.texture;
+  // Per cell: how far its things, and its rock, have faded in.
+  const mask = new THREE.DataTexture(new Uint8Array(COLS * ROWS * 2), COLS, ROWS, THREE.RGFormat);
+  uniforms.uCellMask.value = mask;
+  const things = new Float32Array(COLS * ROWS).fill(1);
+  const stone = new Float32Array(COLS * ROWS).fill(1);
+  const writeMask = () => {
+    const data = mask.image.data as Uint8Array;
+    for (let i = 0; i < things.length; i++) {
+      data[i * 2] = things[i]! * 255;
+      data[i * 2 + 1] = stone[i]! * 255;
+    }
+    mask.needsUpdate = true;
+  };
+
+  const wanted = blankKnown();
+  const built = blankKnown();
+  let plan: Layout;
+  let fallen: Ruins;
+  let rock = rockPlan(blankKnown());
+  let stage = 0;
+  let fading = false;
+  let risen: (() => void) | undefined;
+  const leaving = new Map<number, Leaving>();
+
+  const stones = () => {
+    for (let i = 0; i < built.length; i++)
+      if (built[i] === UNKNOWN && wanted[i] !== UNKNOWN) {
+        things[i] = 0;
+        fading = true;
       }
-      write();
+    built.set(wanted);
+    plan = layout(built, plan);
+    fallen = ruins(built, fallen);
+    masonry.stones(plan, fallen, built);
+    props.set(plan, fallen);
+    story.set(plan);
+    writeMask();
+  };
+
+  const cut = () => {
+    const next = rockPlan(built);
+    let left = false;
+    for (const cell of changedRock(rock, next)) {
+      const before = rock.rock.get(cell);
+      const covered = rock.cover.has(cell);
+      // New cover rises with the darkness easing; only changed or replaced rock dissolves.
+      if (!before && !covered) {
+        if (!next.rock.has(cell)) continue;
+      } else {
+        leaving.set(cell, before ? { rock: cellRock(cell, before) } : { cover: dimmed(cell, rock.field) });
+        left = true;
+      }
+      stone[cell] = 0;
+      fading = true;
+    }
+    rock = next;
+    masonry.rock(rock);
+    if (left) masonry.leaving(leaving);
+    blur.paint(built);
+    writeMask();
+  };
+
+  const finish = () => {
+    fading = false;
+    risen?.();
+    risen = undefined;
+  };
+
+  const self: Walls = {
+    object,
+    get plan() {
+      return plan;
+    },
+    built,
+    setKnown(known) {
+      wanted.set(known);
+      if (stage === 0 && !wanted.every((v, i) => v === built[i])) stage = 1;
+    },
+    setCell(c, r, wall) {
+      if (!inside(c, r)) return;
+      wanted[r * COLS + c] = wall ? WALL : FLOOR;
+      if (stage === 0 && wanted[r * COLS + c] !== built[r * COLS + c]) stage = 1;
+    },
+    step() {
+      if (stage === 1) {
+        stones();
+        stage = 2;
+        return false;
+      }
+      if (stage !== 2) return false;
+      cut();
+      stage = wanted.every((v, i) => v === built[i]) ? 0 : 1;
+      return true;
     },
     update(dt) {
-      if (!playing && moving.size === 0) return;
-      for (const [i, anim] of moving) {
-        anim.t += dt * 1000;
-        if (anim.t >= (anim.mode === 'drop' ? DROP_MS : SMASH_MS)) moving.delete(i);
+      if (!fading) return;
+      const step = dt / FADE_S;
+      let busy = false;
+      let gone = false;
+      for (let i = 0; i < things.length; i++) {
+        if (things[i]! < 1) {
+          things[i] = Math.min(1, things[i]! + step);
+          busy = true;
+        }
+        if (stone[i]! < 1) {
+          stone[i] = Math.min(1, stone[i]! + step);
+          busy = true;
+          if (stone[i] === 1) gone = leaving.delete(i) || gone;
+        }
       }
-      if (playing) show(time + dt * 1000);
-      else write();
+      if (gone) masonry.leaving(leaving);
+      writeMask();
+      if (!busy) finish();
     },
-    seek(ms) {
-      playing = false;
-      show(ms);
-      settle();
+    rise() {
+      finish();
+      things.fill(0);
+      stone.fill(0);
+      writeMask();
+      fading = true;
+      return new Promise<void>((resolve) => (risen = resolve));
     },
-    count: () => mesh.count,
+    settle() {
+      while (stage) self.step();
+      things.fill(1);
+      stone.fill(1);
+      leaving.clear();
+      masonry.leaving(leaving);
+      writeMask();
+      finish();
+    },
     dispose() {
-      playing = false;
-      moving.clear();
-      settle();
+      finish();
+      masonry.dispose();
+      props.dispose();
+      story.dispose();
+      mask.dispose();
+      blur.texture.dispose();
       object.removeFromParent();
-      // Each mesh frees its instance buffers, then the things they share go.
-      for (const m of [mesh, mirror, occluder]) {
-        m.dispose();
-        (m.material as THREE.Material).dispose();
-      }
-      geometry.dispose();
-      texture.dispose();
-      if (uniforms.uCells.value === texture) uniforms.uCells.value = null;
     },
   };
+  // The table edge and its fires stand before anything is known.
+  stones();
+  cut();
+  self.settle();
+  return self;
 }
