@@ -141,6 +141,38 @@ test('a failure card is not replaced by a result', async ({ page }) => {
   await expect(ranking(page)).toBeHidden();
 });
 
+test('a message the screen cannot take ends in the failure card', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = Worker;
+    window.Worker = class extends Real {
+      set onmessage(to: any) {
+        super.onmessage = (event: MessageEvent) => {
+          // An explorer the screen has no figure for.
+          if (window.spoilFrames && event.data.type === 'frame') event.data.robots.push({ ...event.data.robots[0], id: 'nobody' });
+          to(event);
+        };
+      }
+    };
+  });
+  await choose(page, 1);
+  await running(page);
+  await page.evaluate(() => (window.spoilFrames = true));
+  await expect(page.getByRole('dialog')).toContainText('The race stopped unexpectedly', { timeout: 20_000 });
+});
+
+test('an explorer that only sees nowhere new to go is not marked as trapped', async ({ page }) => {
+  await shutIn(page);
+  const { robots } = await state(page);
+  const waiting = robots.filter((r: any) => r.status === 'trapped');
+  expect(waiting.some((r: any) => r.waiting === 'stopped')).toBe(true);
+  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner' };
+  for (const r of waiting) {
+    const tag = page.locator('.tag').filter({ hasText: names[r.id] });
+    if (r.waiting === 'stopped') await expect(tag).not.toContainText('TRAPPED');
+    else await expect(tag).toContainText('TRAPPED');
+  }
+});
+
 test('a hidden tab stops the race, and it takes up where it left off', async ({ page }) => {
   await choose(page, 81);
   await running(page);

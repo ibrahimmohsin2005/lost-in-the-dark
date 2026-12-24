@@ -45,10 +45,10 @@ export function createHost(deps: HostDeps) {
     const own = coming.get(id)!;
     deps.post({ type: 'progress', robot: id, loaded: engine.loaded + own.loaded, total: engine.total && own.total ? engine.total + own.total : 0 });
   };
-  const fetchRuntime = (folder: string) =>
+  const fetchRuntime = (folder: string, bytes?: number) =>
     (runtime ??= deps
       .download(`${folder}ort-wasm-simd-threaded.wasm`, (loaded, total) => {
-        Object.assign(engine, { loaded, total });
+        Object.assign(engine, { loaded, total: bytes ?? total });
         for (const id of coming.keys()) tell(id);
       })
       .then((binary) => deps.setup(folder, binary))
@@ -57,12 +57,12 @@ export function createHost(deps: HostDeps) {
         throw error;
       }));
 
-  const load = async ({ id, url }: ModelFile, ready: Promise<void>) => {
-    coming.set(id, { loaded: 0, total: 0 });
+  const load = async ({ id, url, bytes: size }: ModelFile, ready: Promise<void>) => {
+    coming.set(id, { loaded: 0, total: size ?? 0 });
     try {
       const [bytes] = await Promise.all([
         deps.download(url, (loaded, total) => {
-          coming.set(id, { loaded, total });
+          coming.set(id, { loaded, total: size ?? total });
           tell(id);
         }),
         ready,
@@ -153,14 +153,15 @@ export function createHost(deps: HostDeps) {
   return {
     receive(message: ToWorker) {
       if (message.type === 'load') {
-        const ready = fetchRuntime(message.wasm);
+        const ready = fetchRuntime(message.wasm, message.wasmBytes);
         for (const model of message.models) void load(model, ready);
         return;
       }
       if (message.type === 'break') return void broken.add(message.robot);
       if (message.type === 'start') {
         try {
-          const race = new Race(decode(message.code), policies, { speed: message.speed });
+          const racing = message.ids ? Object.fromEntries(message.ids.map((id) => [id, policies[id]])) : policies;
+          const race = new Race(decode(message.code), racing, { speed: message.speed });
           const s: Session = { number: message.race, race, pace: createPace(), paused: true, last: 0, running: false, beating: false, timings: {} };
           race.onDecision = (id, ms) => {
             const t = (s.timings[id] ??= { count: 0, total: 0, worst: 0 });

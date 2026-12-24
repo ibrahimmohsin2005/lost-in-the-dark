@@ -6,6 +6,9 @@ import type { RobotId } from '../engine/policy';
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import { RACERS } from './racers';
 
+/** Bytes of the WASM and of each model, written in at build time (vite.config.ts). */
+declare const __SIZES__: Record<'runtime' | RobotId, number>;
+
 /** Nothing heard for this long while loading: something will not arrive. */
 const QUIET_MS = 45_000;
 
@@ -54,7 +57,12 @@ export function createEngine() {
   // Absolute, as the worker's own address is not the page's: the site may sit under a sub-path.
   const at = (path: string) => new URL(path, document.baseURI).href;
   const load = (ids: readonly RobotId[]) =>
-    post({ type: 'load', wasm: at('./ort/'), models: ids.map((id) => ({ id, url: at(`./models/${id}.onnx`) })) });
+    post({
+      type: 'load',
+      wasm: at('./ort/'),
+      wasmBytes: __SIZES__.runtime,
+      models: ids.map((id) => ({ id, url: at(`./models/${id}.onnx`), bytes: __SIZES__[id] })),
+    });
 
   const boot = () => {
     worker?.terminate();

@@ -6,12 +6,17 @@ import type { EditKind } from '../engine/world';
 export interface ModelFile {
   id: RobotId;
   url: string;
+  /** Its size, where known; else what the server says, which is wrong if it compresses. */
+  bytes?: number;
 }
 
 export type ToWorker =
-  | { type: 'load'; wasm: string; models: ModelFile[] }
-  /** A new race, held until `resume`. `race` numbers it, so late messages can be told apart. */
-  | { type: 'start'; race: number; code: string; speed: number }
+  | { type: 'load'; wasm: string; wasmBytes?: number; models: ModelFile[] }
+  /**
+   * A new race, held until `resume`. `race` numbers it, so late messages can be told apart.
+   * `ids` are the explorers on screen: a network that has arrived since is not raced.
+   */
+  | { type: 'start'; race: number; code: string; speed: number; ids?: RobotId[] }
   | { type: 'edit'; id: number; kind: EditKind; c: number; r: number }
   | { type: 'speed'; x: number }
   | { type: 'pause' }

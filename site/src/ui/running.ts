@@ -145,7 +145,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
         followers.set(runner.id, createFollower(runner));
         view.setPose(runner.x, runner.y, runner.heading);
       }
-      const lost = runner.end === 'trapped' || runner.status === 'trapped';
+      // Seeing nowhere new to go is not being trapped: no red flame and no tag for that.
+      const lost = runner.end === 'trapped' || (runner.status === 'trapped' && runner.waiting !== 'stopped');
       const stuck = runner.end === 'stuck' || runner.status === 'stuck';
       view.setState(lost ? 'trapped' : stuck ? 'stuck' : runner.status === 'done' ? 'done' : 'ok');
       hud.runner(runner);
@@ -169,17 +170,26 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     }
   };
 
-  engine.listen((message: FromWorker) => {
+  const hear = (message: FromWorker) => {
     if (message.type === 'frame' && message.race === number) {
       if (over) return;
-      heard = performance.now();
       take(message);
+      // Only once the screen has taken it: a screen that cannot is as good as silence.
+      heard = performance.now();
       if (import.meta.env.DEV) Object.assign(debug, { frame: message, timings: message.timings });
     } else if (message.type === 'editResult' && message.race === number) {
       note(editWords(message.kind, message.result, halted()));
     } else if (message.type === 'alive' && message.race === number) {
       heard = performance.now();
     } else if (message.type === 'error' && message.race === number) {
+      fail('The race stopped unexpectedly');
+    }
+  };
+  engine.listen((message) => {
+    try {
+      hear(message);
+    } catch (error) {
+      console.error(error);
       fail('The race stopped unexpectedly');
     }
   });
@@ -230,7 +240,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   const { offset } = debug as { offset: { x: number; y: number } };
   if (import.meta.env.DEV) Object.assign(window, { raceDebug: debug });
 
-  engine.post({ type: 'start', race: number, code: encode(maze), speed });
+  engine.post({ type: 'start', race: number, code: encode(maze), speed, ids });
 
   return {
     update(dt) {

@@ -221,6 +221,17 @@ describe('an edit where nobody has looked (R27)', () => {
   }, 120_000);
 });
 
+describe('the explorers in a race', () => {
+  it('are those named at the start, though another network has arrived since', async () => {
+    const w = worker();
+    await w.send({ type: 'load', wasm: '', models: (['ariadne', 'large', 'hdplanner'] as const).map((id) => ({ id, url: id })) });
+    await w.pass(100);
+    expect(w.sent.filter((m) => m.type === 'ready')).toHaveLength(3);
+    await w.send({ ...start, ids: ['ariadne', 'large'] } as ToWorker);
+    expect(w.last().robots.map((r) => r.id)).toEqual(['ariadne', 'large']);
+  });
+});
+
 describe('a worker waiting on a model', () => {
   it('goes on saying that it is there', async () => {
     let asked = 0;
