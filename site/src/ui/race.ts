@@ -28,7 +28,10 @@ export const liveRace: Race = (maze, context) => {
     part = make();
     part.setTier(tier);
   };
-  const run = () => show('racing', () => createRunning(maze, context, { again }));
+  const run = () => {
+    show('racing', () => createRunning(maze, context, { again }));
+    engine.retry();
+  };
   const load = () => {
     wait = 0;
     show('loading', () =>

@@ -78,6 +78,7 @@ export async function changedRace(
   const speed = [1, 2, 4][below(rng, 3)]!;
   const wanted = 4 + below(rng, 5);
   const walls = new Walls(maze.cells);
+  const cellsNow = maze.cells.slice();
 
   // Some edits arrive while a model is deciding, as they will in a worker.
   let duringDecision: (() => void) | undefined;
@@ -149,7 +150,12 @@ export async function changedRace(
     }
     for (const [kind, c, r] of cells) {
       if (!race.edit(kind, c, r).ok) continue;
+      // Every accepted edit is announced, but one on unseen ground may change nothing.
       marks.push(state.robots.map(({ id, x, y }) => ({ id, x, y })));
+      const floor = kind === 'drop' ? 0 : 1;
+      const block = [0, 1, 40, 41].map((d) => r * 40 + c + d);
+      if (block.every((i) => cellsNow[i] === floor)) return;
+      for (const i of block) cellsNow[i] = floor;
       tally.edits[kind]++;
       edits++;
       next = time + 2000 + rng() * (3000 / speed);

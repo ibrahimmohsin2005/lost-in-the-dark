@@ -277,6 +277,13 @@
   color: #ffdf94;
   text-shadow: 0 3px 0 #3a1f08;
 }
+.loading-back {
+  position: fixed;
+  z-index: 3;
+  top: 3vh;
+  left: 2vw;
+}
+
 .loading-hall ul {
   position: fixed;
   left: 50%;

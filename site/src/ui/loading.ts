@@ -53,6 +53,7 @@ export function createLoading(context: RaceContext, retry: () => void): Screen {
     el('h2', {}, 'Lighting the torches…'),
     el('ul', {}, ...rows.map((r) => r.row)),
     problem,
+    button('All maps', 'btn loading-back', context.maps),
   );
   host.append(element);
 

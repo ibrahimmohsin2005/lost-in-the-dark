@@ -48,4 +48,6 @@ export type FromWorker =
   | { type: 'failed'; robot: RobotId; message: string }
   | ({ type: 'frame'; timings: Timings } & Frame)
   | { type: 'editResult'; race: number; id: number; kind: EditKind; result: EditResult }
-  | { type: 'error'; race: number; message: string };
+  | { type: 'error'; race: number; message: string }
+  /** Said every second of a running race, so that a wait on a model is not silence. */
+  | { type: 'alive'; race: number };

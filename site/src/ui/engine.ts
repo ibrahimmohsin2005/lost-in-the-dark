@@ -33,11 +33,17 @@ export function createEngine() {
     }, QUIET_MS);
   };
 
+  /** Failed models being fetched again, out of sight: they stay failed until one arrives. */
+  const retrying = new Set<RobotId>();
+
   const hear = (message: FromWorker) => {
     if (message.type === 'progress' || message.type === 'ready' || message.type === 'failed') {
       const model = models.get(message.robot)!;
       if (message.type === 'progress') Object.assign(model, { loaded: message.loaded, total: message.total });
-      else model.state = message.type;
+      else {
+        model.state = message.type;
+        retrying.delete(message.robot);
+      }
       wait();
     }
     listener?.(message);
@@ -45,8 +51,14 @@ export function createEngine() {
 
   const post = (message: ToWorker) => worker?.postMessage(message);
 
+  // Absolute, as the worker's own address is not the page's: the site may sit under a sub-path.
+  const at = (path: string) => new URL(path, document.baseURI).href;
+  const load = (ids: readonly RobotId[]) =>
+    post({ type: 'load', wasm: at('./ort/'), models: ids.map((id) => ({ id, url: at(`./models/${id}.onnx`) })) });
+
   const boot = () => {
     worker?.terminate();
+    retrying.clear();
     spoiled = false;
     for (const id of RACERS) models.set(id, { state: 'loading', loaded: 0, total: 0 });
     wait();
@@ -62,9 +74,7 @@ export function createEngine() {
     }
     worker.onmessage = (event: MessageEvent<FromWorker>) => hear(event.data);
     worker.onerror = lose;
-    // Absolute, as the worker's own address is not the page's: the site may sit under a sub-path.
-    const at = (path: string) => new URL(path, document.baseURI).href;
-    post({ type: 'load', wasm: at('./ort/'), models: RACERS.map((id) => ({ id, url: at(`./models/${id}.onnx`) })) });
+    load(RACERS);
   };
 
   boot();
@@ -89,6 +99,14 @@ export function createEngine() {
       if (spoiled || RACERS.every((id) => models.get(id)!.state === 'failed')) boot();
     },
     restart: boot,
+    /** Fetches again, quietly, any model that failed, for the next race. */
+    retry() {
+      if (spoiled) return;
+      const ids = RACERS.filter((id) => models.get(id)!.state === 'failed' && !retrying.has(id));
+      if (!ids.length || ids.length === RACERS.length) return;
+      for (const id of ids) retrying.add(id);
+      load(ids);
+    },
   };
 }
 

@@ -23,8 +23,10 @@ export interface Policy {
  * The browser must be told where this site keeps the WASM files (public/ort, see
  * scripts/copy-assets.mjs). Node finds them in node_modules by itself.
  */
-export function setWasmFolder(url: string): void {
-  ort.env.wasm.wasmPaths = url;
+export function setRuntime(folder: string, binary: ArrayBuffer): void {
+  ort.env.wasm.wasmPaths = folder;
+  // Already fetched, with its progress shown: onnxruntime does not fetch it again.
+  ort.env.wasm.wasmBinary = binary;
 }
 
 const BEACON_SLOTS = 25;

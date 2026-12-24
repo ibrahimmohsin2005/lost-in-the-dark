@@ -148,29 +148,42 @@ describe('the referee', () => {
   });
 
   it('says a trapped explorer is freed when an edit leaves it nothing to explore', async () => {
-    // A passage from the start into a small hall.
+    // A passage, a little longer on the far side of where it will be shut.
+    const cells = new Uint8Array(1200);
+    for (let r = 2; r <= 3; r++) cells.fill(1, r * 40 + 2, r * 40 + 17);
+    const race = new Race({ cells, start: { c: 3, r: 2 } }, { ariadne: toward([600, 39]) });
+    expect(race.edit('drop', 8, 2)).toEqual({ ok: true, unseen: 'part' }); // shuts the passage
+    const before = await run(race, seen('trapped'), 100);
+    expect(count(before, 'trapped')).toBe(1);
+    await wait(race, 2100);
+    // Opens a room on its own side, in sight: that side is now the larger one, and all known.
+    expect(race.edit('smash', 2, 4)).toEqual({ ok: true, unseen: 'part' });
+    const events = await run(race, seen('done'), 20);
+    expect(robot(race)).toMatchObject({ status: 'done', end: 'explored' });
+    expect(count(events, 'freed')).toBe(1);
+    expect(events.findIndex((e) => e.type === 'freed')).toBeLessThan(events.findIndex((e) => e.type === 'done'));
+  });
+
+  it('ends nobody by an edit where nobody has looked, until the place is met', async () => {
     const cells = new Uint8Array(1200);
     for (const [c0, c1, r0, r1] of [[2, 13, 2, 3], [14, 17, 2, 5]]) {
       for (let r = r0!; r <= r1!; r++) cells.fill(1, r * 40 + c0!, r * 40 + c1! + 1);
     }
     const race = new Race({ cells, start: { c: 3, r: 2 } }, { ariadne: toward([600, 39]) });
-    expect(race.edit('drop', 8, 2)).toEqual({ ok: true }); // shuts the passage
-    const before = await run(race, seen('trapped'), 20);
-    expect(count(before, 'trapped')).toBe(1);
+    race.edit('drop', 8, 2);
+    await run(race, seen('trapped'), 20);
     await wait(race, 2100);
-    // Now the larger part is the one it is in, and knows.
-    expect(race.edit('drop', 14, 2)).toEqual({ ok: true });
-    const events = await run(race, seen('done'), 20);
-    expect(robot(race)).toMatchObject({ status: 'done', end: 'explored' });
-    expect(count(events, 'freed')).toBe(1);
-    expect(events.findIndex((e) => e.type === 'freed')).toBeLessThan(events.findIndex((e) => e.type === 'done'));
+    // Cuts the hall off, which would leave the explorer's own side the larger one.
+    expect(race.edit('drop', 14, 2)).toEqual({ ok: true, unseen: 'all' });
+    await wait(race, 500);
+    expect(robot(race)).toMatchObject({ status: 'trapped', end: null, waiting: expect.stringMatching(/trapped|stopped/) });
   });
 });
 
 describe('edits nobody can see', () => {
   it('give the same answer whether or not they change anything, and start the wait', () => {
     const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
-    expect(race.edit('smash', 30, 20)).toEqual({ ok: true });
+    expect(race.edit('smash', 30, 20)).toEqual({ ok: true, unseen: 'all' });
     expect(race.edit('smash', 30, 20)).toEqual({ ok: false, why: 'cooldown' });
   });
 });
@@ -182,11 +195,11 @@ describe('edits', () => {
     expect(race.edit('drop', 0, 5)).toEqual({ ok: false, why: 'border' });
     expect(race.edit('drop', 10.5, 5)).toEqual({ ok: false, why: 'border' });
     expect(race.edit('smash', 5, 2)).toEqual({ ok: false, why: 'nothing' });
-    expect(race.edit('drop', 20, 20)).toEqual({ ok: true });
+    expect(race.edit('drop', 20, 20)).toEqual({ ok: true, unseen: 'all' });
     await wait(race, 1900);
     expect(race.edit('drop', 25, 20)).toEqual({ ok: false, why: 'cooldown' });
     await wait(race, 100);
-    expect(race.edit('drop', 25, 20)).toEqual({ ok: true });
+    expect(race.edit('drop', 25, 20)).toEqual({ ok: true, unseen: 'all' });
     expect(count(await race.tick(100), 'edit')).toBe(1);
   });
 });
@@ -194,14 +207,14 @@ describe('edits', () => {
 describe('a sealed explorer', () => {
   it('is trapped, then freed by a smash', async () => {
     const race = new Race(deadEnd(), { ariadne: real.ariadne }, { speed: 4 });
-    expect(race.edit('drop', 10, 2)).toEqual({ ok: true });
+    expect(race.edit('drop', 10, 2)).toEqual({ ok: true, unseen: 'all' });
     const sealed = await run(race, seen('trapped'));
     expect(count(sealed, 'trapped')).toBe(1);
     expect(count(sealed, 'done')).toBe(0);
     expect(robot(race).status).toBe('trapped');
     await wait(race, 2000);
     expect(race.snapshot().done).toBe(false);
-    expect(race.edit('smash', 10, 2)).toEqual({ ok: true });
+    expect(race.edit('smash', 10, 2)).toEqual({ ok: true, unseen: 'part' });
     const freed = await run(race, seen('arrive'));
     expect(count(freed, 'freed')).toBe(1);
     expect(robot(race).status).not.toBe('trapped');
@@ -409,7 +422,7 @@ describe('a model that stops working', () => {
   it('gives up on one that never answers, and can still be edited meanwhile', async () => {
     const race = new Race(openMaze(), trio(1, silent), { timeoutMs: 50 });
     const first = race.tick(100);
-    expect(race.edit('drop', 30, 20)).toEqual({ ok: true });
+    expect(race.edit('drop', 30, 20)).toEqual({ ok: true, unseen: 'all' });
     const events = [...await first, ...await run(race, () => race.snapshot().t > 3000)];
     expect(state(race, 'large')).toMatchObject({ status: 'done', end: 'error' });
     expect(events.filter((e) => e.type === 'done')).toHaveLength(1);

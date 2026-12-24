@@ -89,6 +89,7 @@ test('the loading hall shows each download and then races', async ({ page, conte
   await expect(page.getByTestId('loading-ariadne')).toContainText('Ready');
   await expect(page.getByTestId('loading-large')).not.toContainText('Ready');
   await expect(page.locator('.tag')).toHaveCount(3);
+  await expect(button(page, 'All maps')).toBeVisible();
   release();
   await running(page);
   await expect(page.locator('.loading-hall')).toHaveCount(0);
@@ -127,6 +128,17 @@ test('a model that stops working mid-race is named, and the other two finish', a
   await button(page, 'Race again').click();
   await running(page);
   await expect(runner(page, 'large')).toContainText('Exploring');
+});
+
+test('a failure card is not replaced by a result', async ({ page }) => {
+  await choose(page, 1);
+  await running(page);
+  await page.evaluate(() => window.raceDebug.mute());
+  const card = page.getByRole('dialog');
+  await expect(card).toContainText('The race stopped responding', { timeout: 20_000 });
+  await page.waitForTimeout(4000);
+  await expect(card).toContainText('The race stopped responding');
+  await expect(ranking(page)).toBeHidden();
 });
 
 test('a hidden tab stops the race, and it takes up where it left off', async ({ page }) => {
@@ -168,13 +180,14 @@ test('pause stops the clock; walls change by clicking, with plain refusals', asy
   // On ground nobody has seen: the same words whether or not anything changes there.
   await button(page, 'Smash a wall').click();
   const dark = await unseen(page);
+  const done = "Done. You'll see it when an explorer gets there.";
   await clickBlock(page, ...dark);
-  await expect(note(page)).toHaveText('Wall smashed.');
+  await expect(note(page)).toHaveText(done);
   await clickBlock(page, ...dark);
-  await expect(note(page)).toHaveText('Wait 2 seconds.');
+  await expect(note(page)).toHaveText('Wait a moment.');
   await page.waitForTimeout(2200);
   await clickBlock(page, ...dark);
-  await expect(note(page)).toHaveText('Wall smashed.');
+  await expect(note(page)).toHaveText(done);
   expect(errors).toEqual([]);
 });
 
@@ -192,9 +205,9 @@ async function shutIn(page: Page) {
   await page.waitForFunction(() => window.raceDebug?.frame, undefined, { timeout: 60_000 });
   await pick(page, 'Drop a wall');
   await clickBlock(page, 8, 2);
-  await expect(note(page)).toHaveText('Wall dropped.');
-  await expect(page.getByTestId('banner')).toContainText('trapped', { timeout: 30_000 });
-  await expect(runner(page, 'ariadne')).toContainText('TRAPPED');
+  await expect(note(page)).toHaveText(/^(Wall dropped\.|Done\.)$/);
+  await expect(page.getByTestId('banner')).toContainText('No explorer can go on', { timeout: 30_000 });
+  await expect(runner(page, 'ariadne')).toContainText(/TRAPPED|Sees nowhere new to go/);
 }
 
 test('when everyone is trapped a countdown starts, and smashing a wall near them stops it', async ({ page }) => {
@@ -212,24 +225,62 @@ test('a countdown left alone ends the race', async ({ page }) => {
   await expect(ranking(page)).toContainText(/Trapped behind walls|Gave up/);
 });
 
+/** Before the race screen is built: every frame from the first one on is looked at. */
+const watchWalls = (page: Page) =>
+  page.addInitScript(([cols, rows]) => {
+    const seen = { samples: 0, inside: [] as unknown[] };
+    window.seen = seen;
+    let debug: any;
+    Object.defineProperty(window, 'raceDebug', {
+      configurable: true,
+      get: () => debug,
+      set(next) {
+        debug = next;
+        debug.sample = () => {
+          if (!debug.frame) return;
+          for (const p of debug.drawn()) {
+            seen.samples++;
+            const c = Math.floor(p.x + cols! / 2);
+            const r = Math.floor(p.z + rows! / 2);
+            if (debug.truth[r * cols! + c] !== 1 && seen.inside.length < 50) seen.inside.push({ ...p, c, r });
+          }
+        };
+      },
+    });
+  }, [COLS, ROWS]);
+
+test('the wall watch sees a figure that is drawn off its place', async ({ page }) => {
+  await watchWalls(page);
+  await choose(page, 81);
+  await running(page);
+  expect((await page.evaluate(() => window.seen.inside)).length).toBe(0);
+  // Standing still, so the figure stays where the offset puts it.
+  await button(page, 'Pause').click();
+  await page.waitForTimeout(1000);
+  // Off by just enough to put the first figure in the middle of a wall.
+  await page.evaluate(([cols, rows]) => {
+    // Where the race has it: the figure is drawn there, or a step aside of others.
+    const [at] = window.raceDebug.frame.robots;
+    const p = { x: at.x / 16 - cols! / 2, z: at.y / 16 - rows! / 2 };
+    let best = { x: 0, y: 0, far: Infinity };
+    window.raceDebug.truth.forEach((floor: number, i: number) => {
+      const x = (i % cols!) + 0.5 - cols! / 2 - p.x;
+      const y = Math.floor(i / cols!) + 0.5 - rows! / 2 - p.z;
+      if (!floor && Math.hypot(x, y) < best.far) best = { x, y, far: Math.hypot(x, y) };
+    });
+    Object.assign(window.raceDebug.offset, { x: best.x * 16, y: best.y * 16 });
+  }, [COLS, ROWS]);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => window.seen.inside)).length).toBeGreaterThan(0);
+});
+
 for (const id of [81, 120]) {
   test(`maze ${id}: with walls changing round them, nobody is ever drawn inside a wall`, async ({ page }) => {
     const errors = watch(page);
+    await watchWalls(page);
     await choose(page, id);
     await running(page);
     await button(page, '4x').click();
-    await page.evaluate(([cols, rows]) => {
-      const seen = { samples: 0, inside: [] as unknown[] };
-      window.seen = seen;
-      window.raceDebug.sample = () => {
-        for (const p of window.raceDebug.drawn()) {
-          seen.samples++;
-          const c = Math.floor(p.x + cols! / 2);
-          const r = Math.floor(p.z + rows! / 2);
-          if (window.raceDebug.truth[r * cols! + c] !== 1) seen.inside.push({ ...p, c, r });
-        }
-      };
-    }, [COLS, ROWS]);
 
     let changes = 0;
     for (let i = 0; i < 24 && !(await ranking(page).isVisible()); i++) {
@@ -241,7 +292,7 @@ for (const id of [81, 120]) {
       const [dc, dr] = [[2, -1], [-4, -1], [-1, 2], [-1, -4]][i % 4]!;
       await clickBlock(page, Math.floor(r.x / 16) + dc!, Math.floor(r.y / 16) + dr!);
       await page.waitForTimeout(1200);
-      if (/dropped|smashed/.test(await note(page).innerText())) changes++;
+      if (/dropped|smashed|^Done/.test(await note(page).innerText())) changes++;
     }
     const seen = await page.evaluate(() => window.seen);
     expect(changes).toBeGreaterThan(3);

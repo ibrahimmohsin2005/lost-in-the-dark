@@ -106,7 +106,16 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   const showResult = () => {
     const byId = new Map(frame!.robots.map((r) => [r.id, r]));
     picker.hide();
+    engine.retry();
     hud.result(frame!.ranking.map((id) => byId.get(id)!));
+  };
+
+  /** The race is lost: this card stays, and no result follows it. */
+  const fail = (words: string) => {
+    over = true;
+    outro = 0;
+    engine.spoil();
+    hud.broken(words);
   };
 
   const take = (next: Frame) => {
@@ -155,7 +164,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     if (next.done) over = true;
     if (over || left === null) hud.say(intro > 0 ? 'The explorers are setting out…' : '');
     else {
-      hud.say(`Everyone still racing is trapped. Smash a wall near them: the race ends in ${Math.ceil(left / 1000)}.`);
+      hud.say(`No explorer can go on. Smash a wall near one: the race ends in ${Math.ceil(left / 1000)}.`);
       if (left === 0) engine.post({ type: 'finish' });
     }
   };
@@ -168,10 +177,10 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       if (import.meta.env.DEV) Object.assign(debug, { frame: message, timings: message.timings });
     } else if (message.type === 'editResult' && message.race === number) {
       note(editWords(message.kind, message.result, halted()));
+    } else if (message.type === 'alive' && message.race === number) {
+      heard = performance.now();
     } else if (message.type === 'error' && message.race === number) {
-      over = true;
-      engine.spoil();
-      hud.broken('The race stopped unexpectedly');
+      fail('The race stopped unexpectedly');
     }
   });
 
@@ -211,9 +220,14 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
     screenOf: picker.screenOf,
     breakModel: (robot: RobotId) => engine.post({ type: 'break', robot }),
+    /** The worker says no more about this race. */
+    mute: () => engine.post({ type: 'stop' }),
     longest: dungeon.longest,
     resetTimes: () => dungeon.resetTimes(),
+    /** Draws every figure this many px off its place, to show the tests can tell. */
+    offset: { x: 0, y: 0 },
   };
+  const { offset } = debug as { offset: { x: number; y: number } };
   if (import.meta.env.DEV) Object.assign(window, { raceDebug: debug });
 
   engine.post({ type: 'start', race: number, code: encode(maze), speed });
@@ -225,7 +239,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
         if (!follower) continue;
         const at = follower.step(dt);
         const runner = frame!.robots.find((r) => r.id === id)!;
-        dungeon.robots[i]!.setPose(at.x, at.y, runner.heading);
+        dungeon.robots[i]!.setPose(at.x + offset.x, at.y + offset.y, runner.heading);
       }
       dungeon.update(dt);
       // Where the figures now stand, for the tests that watch every frame.
@@ -237,9 +251,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       }
       if (over && frame && outro > 0 && (outro -= dt) <= 0) showResult();
       if (!over && !halted() && performance.now() - heard > SILENT_MS) {
-        over = true;
-        engine.spoil();
-        hud.broken('The race stopped responding');
+        fail('The race stopped responding');
       }
     },
     setTier: (tier) => dungeon.setTier(tier),

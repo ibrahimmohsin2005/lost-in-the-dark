@@ -10,7 +10,7 @@ import type { FromWorker, ModelFile, Timings, ToWorker } from './protocol';
 
 export interface HostDeps {
   post(message: FromWorker, transfer?: ArrayBufferLike[]): void;
-  setup(wasm: string): void;
+  setup(wasm: string, binary: ArrayBuffer): void;
   download(url: string, progress: (loaded: number, total: number) => void): Promise<ArrayBuffer>;
   create(id: RobotId, bytes: ArrayBuffer): Promise<Policy>;
   now(): number;
@@ -24,6 +24,7 @@ interface Session {
   paused: boolean;
   last: number;
   running: boolean; // a loop is under way
+  beating: boolean;
   timings: Timings;
 }
 
@@ -34,9 +35,38 @@ export function createHost(deps: HostDeps) {
   // onnxruntime starts its runtime once: sessions are made one after another.
   let creating: Promise<unknown> = Promise.resolve();
 
-  const load = async ({ id, url }: ModelFile) => {
+  // onnxruntime's own WASM, the largest file, is fetched here so that it too can be
+  // seen arriving. Each model's figures count it, as none can run without it.
+  let runtime: Promise<void> | undefined;
+  const engine = { loaded: 0, total: 0 };
+  /** The models still on their way, and how far each one's own file has got. */
+  const coming = new Map<RobotId, { loaded: number; total: number }>();
+  const tell = (id: RobotId) => {
+    const own = coming.get(id)!;
+    deps.post({ type: 'progress', robot: id, loaded: engine.loaded + own.loaded, total: engine.total && own.total ? engine.total + own.total : 0 });
+  };
+  const fetchRuntime = (folder: string) =>
+    (runtime ??= deps
+      .download(`${folder}ort-wasm-simd-threaded.wasm`, (loaded, total) => {
+        Object.assign(engine, { loaded, total });
+        for (const id of coming.keys()) tell(id);
+      })
+      .then((binary) => deps.setup(folder, binary))
+      .catch((error: unknown) => {
+        runtime = undefined; // fetched again if a model is
+        throw error;
+      }));
+
+  const load = async ({ id, url }: ModelFile, ready: Promise<void>) => {
+    coming.set(id, { loaded: 0, total: 0 });
     try {
-      const bytes = await deps.download(url, (loaded, total) => deps.post({ type: 'progress', robot: id, loaded, total }));
+      const [bytes] = await Promise.all([
+        deps.download(url, (loaded, total) => {
+          coming.set(id, { loaded, total });
+          tell(id);
+        }),
+        ready,
+      ]);
       const made = creating.then(() => deps.create(id, bytes));
       creating = made.catch(() => {});
       const policy = await made;
@@ -44,9 +74,11 @@ export function createHost(deps: HostDeps) {
         scores: (g) => (broken.has(id) ? Promise.reject(new Error('broken for a test')) : policy.scores(g)),
         choose: (g) => policy.choose(g),
       };
+      coming.delete(id);
       deps.post({ type: 'ready', robot: id });
     } catch (error) {
       console.error(error);
+      coming.delete(id);
       deps.post({ type: 'failed', robot: id, message: String(error) });
     }
   };
@@ -96,27 +128,40 @@ export function createHost(deps: HostDeps) {
     deps.later(() => void loop(s), STEP);
   };
 
+  /** While a race runs, says so every second, even when a model is slow to answer. */
+  const beat = (s: Session) => {
+    deps.later(() => {
+      if (s !== session || !s.running) return void (s.beating = false);
+      deps.post({ type: 'alive', race: s.number });
+      beat(s);
+    }, 1000);
+  };
+
   const run = (s: Session) => {
     s.paused = false;
     s.last = deps.now();
     s.pace.reset();
     if (s.running) return;
     s.running = true;
+    if (!s.beating) {
+      s.beating = true;
+      beat(s);
+    }
     deps.later(() => void loop(s), STEP);
   };
 
   return {
     receive(message: ToWorker) {
       if (message.type === 'load') {
-        deps.setup(message.wasm);
-        for (const model of message.models) void load(model);
+        const ready = fetchRuntime(message.wasm);
+        for (const model of message.models) void load(model, ready);
         return;
       }
       if (message.type === 'break') return void broken.add(message.robot);
       if (message.type === 'start') {
         try {
           const race = new Race(decode(message.code), policies, { speed: message.speed });
-          const s: Session = { number: message.race, race, pace: createPace(), paused: true, last: 0, running: false, timings: {} };
+          const s: Session = { number: message.race, race, pace: createPace(), paused: true, last: 0, running: false, beating: false, timings: {} };
           race.onDecision = (id, ms) => {
             const t = (s.timings[id] ??= { count: 0, total: 0, worst: 0 });
             t.count++;

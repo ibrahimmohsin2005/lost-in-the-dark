@@ -87,6 +87,22 @@ export class World {
     return changed;
   }
 
+  /** Makes cell `i` here what it is in `other`; true if that changed anything. */
+  copyCell(other: World, i: number): boolean {
+    const x = (i % COLS) * CELL;
+    let changed = false;
+    for (let y = Math.floor(i / COLS) * CELL, end = y + CELL; y < end; y++) {
+      for (let at = y * WIDTH + x; at < y * WIDTH + x + CELL; at++) {
+        if (this.pixels[at] !== other.pixels[at]) {
+          this.pixels[at] = other.pixels[at]!;
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.labels = this.half = null;
+    return changed;
+  }
+
   /** The half-size map, which HDPlanner senses: a half pixel is wall if any of its four is. */
   halfPixels(): Uint8Array {
     if (this.half) return this.half;
@@ -370,6 +386,13 @@ export class Explorer {
   /** Sense from `from`, by default where it stands. True if something known changed. */
   look(from = this.pos): boolean {
     return this.belief.sense(this.world, from);
+  }
+
+  /** What a look from `from` would show now, by pixel. It teaches the explorer nothing. */
+  sight(world: World, from: Point): Uint8Array {
+    const glance = new Belief(this.belief.sensorPx, this.belief.scale);
+    glance.sense(world, from);
+    return glance.grid;
   }
 
   explored(): boolean {

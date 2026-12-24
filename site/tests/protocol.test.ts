@@ -1,7 +1,9 @@
 /** The race worker's clock and messages, and the page's small pieces of the race screen. */
 import data from '../public/data/gallery.json';
 import { describe, expect, it, vi } from 'vitest';
+import { CELL, COLS, decode, ROWS, type Maze } from '../src/engine/grid';
 import type { Policy } from '../src/engine/policy';
+import type { EditKind } from '../src/engine/world';
 import { createEngine } from '../src/ui/engine';
 import { createFollower } from '../src/ui/follow';
 import { clock, createCountdown, doing, editWords, percent } from '../src/ui/words';
@@ -153,6 +155,87 @@ describe('the race worker', () => {
   });
 });
 
+/** The walls seen by none of these explorers, and too far off to be met in a second or two. */
+function farBlocks(maze: Maze, frame: Extract<FromWorker, { type: 'frame' }>, wall: boolean) {
+  const known = frame.maps.map((m) => m.known);
+  const out: [number, number][] = [];
+  for (let r = 1; r <= ROWS - 3; r++)
+    for (let c = 1; c <= COLS - 3; c++) {
+      const cells = [0, 1, COLS, COLS + 1].map((d) => r * COLS + c + d);
+      const far = frame.robots.every((u) => Math.hypot(u.x - (c + 1) * CELL, u.y - (r + 1) * CELL) > 220);
+      if (far && cells.every((i) => !maze.cells[i] === wall && known.every((k) => k[i] === 0))) out.push([c, r]);
+    }
+  return out;
+}
+
+/** What the screen receives, but for the word that names the button pressed and the clock of the models. */
+const traffic = (sent: FromWorker[]) =>
+  sent.map((m) => {
+    if (m.type === 'editResult') return { ...m, kind: 'x' };
+    if (m.type !== 'frame') return m;
+    return {
+      ...m,
+      events: m.events.map((e) => (e.type === 'edit' ? { ...e, kind: 'x' } : e)),
+      timings: Object.fromEntries(Object.entries(m.timings).map(([id, t]) => [id, t!.count])),
+    };
+  });
+
+describe('an edit where nobody has looked (R27)', () => {
+  it.each([
+    ['paused', true],
+    ['running', false],
+  ] as const)('is told the same whether or not it changed anything, %s', async (_, paused) => {
+    let checked = 0;
+    for (const id of [1, 81, 120]) {
+      const { code } = data.find((m) => m.id === id)!;
+      const maze = decode(code);
+      /** A race a moment old, the edit, and all that follows. */
+      const run = async (kind: EditKind, c: number, r: number) => {
+        const w = worker();
+        await w.send(load);
+        await w.send({ ...start, code } as ToWorker);
+        await w.send({ type: 'resume' });
+        await w.pass(400);
+        if (paused) await w.send({ type: 'pause' });
+        const before = w.sent.length;
+        await w.send({ type: 'edit', id: 1, kind, c, r });
+        await w.pass(paused ? 100 : 1500);
+        return w.sent.slice(before);
+      };
+      const probe = worker();
+      await probe.send(load);
+      await probe.send({ ...start, code } as ToWorker);
+      // Unseen floor: dropping changes it, smashing does not. Unseen wall: the other way about.
+      for (const wall of [false, true]) {
+        const blocks = farBlocks(maze, probe.last(), wall);
+        for (const [c, r] of blocks.filter((_, i) => i % Math.ceil(blocks.length / 6) === 0)) {
+          const real = await run(wall ? 'smash' : 'drop', c, r);
+          const nothing = await run(wall ? 'drop' : 'smash', c, r);
+          expect(real.find((m) => m.type === 'editResult')).toMatchObject({ result: { ok: true, unseen: 'all' } });
+          expect(traffic(real), `maze ${id}, block ${c},${r}`).toEqual(traffic(nothing));
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  }, 120_000);
+});
+
+describe('a worker waiting on a model', () => {
+  it('goes on saying that it is there', async () => {
+    let asked = 0;
+    const silent: Policy = { scores: () => (asked++, new Promise(() => {})), choose: async () => 0 };
+    const w = worker({ create: async () => silent });
+    await w.send(load);
+    await w.send(start);
+    await w.send({ type: 'resume' });
+    await w.pass(3000);
+    expect(asked).toBeGreaterThan(0);
+    expect(w.sent.filter((m) => m.type === 'alive').length).toBeGreaterThanOrEqual(2);
+    await w.send({ type: 'stop' });
+  });
+});
+
 describe('downloading a model', () => {
   const answer = (chunks: number[], length?: number) => async () =>
     new Response(
@@ -202,7 +285,12 @@ describe('the words on the race screen', () => {
     expect(doing('HDPlanner', 'done', 'error')).toEqual({ words: 'HDPlanner stopped working', alarm: true });
     expect(doing('x', 'trapped', null).alarm).toBe(true);
     expect(editWords('drop', { ok: false, why: 'robot' }, false)).toBe('Too close to an explorer.');
-    expect(editWords('drop', { ok: false, why: 'cooldown' }, false)).toBe('Wait 2 seconds.');
+    expect(editWords('drop', { ok: false, why: 'cooldown' }, false)).toBe('Wait a moment.');
+    // Nothing is claimed about ground nobody has seen.
+    expect(editWords('drop', { ok: true, unseen: 'all' }, false)).toBe("Done. You'll see it when an explorer gets there.");
+    expect(editWords('smash', { ok: true, unseen: 'part' }, false)).toBe('Done.');
+    expect(doing('x', 'trapped', null, 'stopped')).toEqual({ words: 'Sees nowhere new to go', alarm: false });
+    expect(doing('x', 'trapped', null, 'walled in').words).toBe('TRAPPED: no way on');
   });
 
   it('counts down only while every explorer still racing is trapped', () => {
@@ -247,5 +335,44 @@ describe('loading that goes quiet', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+});
+
+describe('a model that failed', () => {
+  it('is fetched again out of sight, on the same worker, and joins when it arrives', () => {
+    vi.useFakeTimers();
+    let speak!: (e: { data: FromWorker }) => void;
+    const posted: ToWorker[] = [];
+    let workers = 0;
+    vi.stubGlobal('document', { baseURI: 'http://site/' });
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          workers++;
+        }
+        set onmessage(to: typeof speak) {
+          speak = to;
+        }
+        postMessage(message: ToWorker) {
+          posted.push(message);
+        }
+        terminate() {}
+      },
+    );
+    const engine = createEngine();
+    for (const robot of ['ariadne', 'large'] as const) speak({ data: { type: 'ready', robot } });
+    speak({ data: { type: 'failed', robot: 'hdplanner', message: '404' } });
+    engine.refresh();
+    engine.retry();
+    engine.retry();
+    expect(posted.map((m) => m.type === 'load' && m.models.map((x) => x.id))).toEqual([['ariadne', 'large', 'hdplanner'], ['hdplanner']]);
+    // Nobody waits for it: it counts as failed until it is here.
+    expect(engine.settled()).toBe(true);
+    speak({ data: { type: 'ready', robot: 'hdplanner' } });
+    expect(engine.ready()).toEqual(['ariadne', 'large', 'hdplanner']);
+    expect(workers).toBe(1);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 });

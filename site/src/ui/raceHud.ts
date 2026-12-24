@@ -125,7 +125,7 @@ export function createHud(name: string, actions: HudActions) {
     },
     runner(r: Runner) {
       const c = cards.get(r.id)!;
-      const { words, alarm } = doing(ROBOT_NAMES[r.id], r.status, r.end);
+      const { words, alarm } = doing(ROBOT_NAMES[r.id], r.status, r.end, r.waiting);
       c.share.textContent = percent(r.share);
       c.fill.style.width = percent(r.share);
       c.walked.textContent = `Walked ${squares(r.distance)}`;

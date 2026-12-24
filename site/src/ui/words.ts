@@ -1,6 +1,6 @@
 /** What the race screen says, in plain words. Every number comes from the race. */
 import { CELL } from '../engine/grid';
-import type { EditResult, RaceEnd, Status } from '../engine/race';
+import type { EditResult, RaceEnd, RobotState, Status } from '../engine/race';
 import type { EditKind } from '../engine/world';
 
 export const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -23,9 +23,10 @@ const ENDS: Record<RaceEnd, string> = {
 };
 
 /** What an explorer is doing now, and whether that is bad news. */
-export function doing(name: string, status: Status, end: RaceEnd | null): { words: string; alarm: boolean } {
+export function doing(name: string, status: Status, end: RaceEnd | null, waiting?: RobotState['waiting']): { words: string; alarm: boolean } {
   if (end === 'error') return { words: `${name} stopped working`, alarm: true };
   if (end) return { words: ENDS[end], alarm: end === 'stuck' || end === 'trapped' };
+  if (status === 'trapped' && waiting === 'stopped') return { words: 'Sees nowhere new to go', alarm: false };
   if (status === 'trapped') return { words: 'TRAPPED: no way on', alarm: true };
   if (status === 'stuck') return { words: 'STUCK: going back and forth', alarm: true };
   return { words: 'Exploring', alarm: false };
@@ -35,12 +36,17 @@ export function doing(name: string, status: Status, end: RaceEnd | null): { word
 export const ending = (end: RaceEnd | null) => (end ? ENDS[end] : 'Still exploring when the race ended');
 
 export function editWords(kind: EditKind, result: EditResult, paused: boolean): string {
-  if (result.ok) return kind === 'drop' ? 'Wall dropped.' : 'Wall smashed.';
+  if (result.ok) {
+    // Where nobody has looked, nothing is claimed about what was there.
+    if (result.unseen === 'all') return "Done. You'll see it when an explorer gets there.";
+    if (result.unseen) return 'Done.';
+    return kind === 'drop' ? 'Wall dropped.' : 'Wall smashed.';
+  }
   switch (result.why) {
     case 'robot':
       return 'Too close to an explorer.';
     case 'cooldown':
-      return paused ? 'Resume the race, then wait 2 seconds.' : 'Wait 2 seconds.';
+      return paused ? 'Resume the race, then wait a moment.' : 'Wait a moment.';
     case 'border':
       return "The outer wall can't be changed.";
     case 'nothing':
