@@ -19,7 +19,7 @@
 - The site makes no third-party requests at runtime. Fonts, WASM and models are served from the site itself. No single file over 100 MB.
 - Maze: 40 x 30 cells, 16 px per cell, 640 x 480 px. Sensor range 80 px. Move limit 128.
 - Colours: ARiADNE cyan `#35D6FF`, Large-Scale amber `#FFB02E`, HDPlanner violet `#A974FF`, ours lime `#A6F24B`. Red `#FF3B3B` only ever means stuck or trapped. Background `#05070D`.
-- Robots are serious survey machines with hard edges and no faces. Each has its own shape and a name tag.
+- **Changed 2026-12-24 by the user:** the maze is a realistic medieval stone dungeon, and the racers are four serious medieval explorers, not robots: knight (`ariadne`), ranger (`large`), wizard (`hdplanner`), hooded rogue (`ours`). Each has its own shape, a name tag and a flame in its colour. Wall torches light as areas are discovered. This replaces every robot-model and dark-stone-model detail in Tasks 2, 3 and 9.
 - Robot ids everywhere: `ariadne`, `large`, `hdplanner`, `ours`. Display names: ARiADNE, Large-Scale, HDPlanner, Ours.
 - Pinned bug: zero wall crossings over at least 1,000 changed races is a release gate. Refused moves are counted and shown.
 - No tokens in the repo. Paper PDFs are git-ignored, because the repo will be public.
