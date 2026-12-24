@@ -68,44 +68,53 @@ test('the scripted walk reveals ground, adds a wall and takes one away', async (
   expect(errors).toEqual([]);
 });
 
-test('the knight burns at his own torch, turns red when stuck, and does not slide', async ({ page }) => {
+test('every explorer burns at its flame node, turns red when stuck, and does not slide', async ({ page }) => {
   await open(page, 'style=1&maze=101&view=close&tier=0');
-  const out = await page.evaluate(() => {
-    const d = window.dungeon;
-    const knight = d.robots[0];
-    const at = (name: string) => {
-      const o = knight.object.getObjectByName(name);
-      o.updateWorldMatrix(true, false);
-      return { x: o.matrixWorld.elements[12], y: o.matrixWorld.elements[13], z: o.matrixWorld.elements[14] };
-    };
-    const node = at('flame');
-    const flameGap = Math.hypot(knight.flame.x - node.x, knight.flame.y - 0.05 - node.y, knight.flame.z - node.z);
-    // Walk in a straight line at race speed and follow whichever foot is planted.
-    let x = 300;
-    const z = 200;
-    const spans: number[] = [];
-    let planted: number[] = [];
-    for (let i = 0; i < 240; i++) {
-      x += (2.6 * 16) / 60;
-      knight.setPose(x, z, 0);
-      knight.update(1 / 60);
-      const foot = at('footL');
-      if (i > 60 && foot.y < 0.0915) planted.push(foot.x);
-      else {
-        if (planted.length > 8) spans.push(Math.max(...planted) - Math.min(...planted));
-        planted = [];
+  const all = await page.evaluate(() =>
+    window.dungeon.robots.map((robot: any) => {
+      const at = (name: string) => {
+        const o = robot.object.getObjectByName(name);
+        o.updateWorldMatrix(true, false);
+        return { x: o.matrixWorld.elements[12], y: o.matrixWorld.elements[13], z: o.matrixWorld.elements[14] };
+      };
+      // Walk in a straight line at race speed and follow one foot.
+      let x = 300;
+      const feet: { x: number; y: number }[] = [];
+      for (let i = 0; i < 300; i++) {
+        x += (2.6 * 16) / 60;
+        robot.setPose(x, 200, 0);
+        robot.update(1 / 60);
+        if (i > 60) feet.push(at('footL'));
       }
-    }
-    const ok = knight.fire(1).colour.getHexString();
-    knight.setState('stuck');
-    return { flameGap, spans, ok, stuck: knight.fire(1).colour.getHexString() };
-  });
-  expect(out.flameGap).toBeLessThan(0.01);
-  expect(out.spans.length).toBeGreaterThan(1);
-  // A stance covers 0.46 cells of ground; the planted foot stays within a tenth of that.
-  for (const span of out.spans) expect(span).toBeLessThan(0.05);
-  expect(out.ok).toBe('35d6ff');
-  expect(out.stuck).toBe('ff3b3b');
+      const node = at('flame');
+      const gap = Math.hypot(robot.flame.x - node.x, robot.flame.z - node.z);
+      const above = robot.flame.y - node.y;
+      // Planted: within 4 mm of the lowest that figure's foot gets.
+      const ground = Math.min(...feet.map((f) => f.y)) + 0.004;
+      const spans: number[] = [];
+      let planted: number[] = [];
+      for (const foot of feet) {
+        if (foot.y < ground) planted.push(foot.x);
+        else {
+          if (planted.length > 8) spans.push(Math.max(...planted) - Math.min(...planted));
+          planted = [];
+        }
+      }
+      const ok = robot.fire(1).colour.getHexString();
+      robot.setState('stuck');
+      return { gap, above, spans, ok, stuck: robot.fire(1).colour.getHexString() };
+    }),
+  );
+  expect(all.map((r: any) => r.ok)).toEqual(['35d6ff', 'ffb02e', 'a974ff', 'a6f24b']);
+  for (const r of all as any[]) {
+    expect(r.gap).toBeLessThan(0.01);
+    expect(r.above).toBeGreaterThan(0);
+    expect(r.above).toBeLessThan(0.06);
+    expect(r.spans.length).toBeGreaterThan(1);
+    // A stance covers around 0.45 cells of ground; the planted foot stays within a tenth of that.
+    for (const span of r.spans) expect(span).toBeLessThan(0.05);
+    expect(r.stuck).toBe('ff3b3b');
+  }
 });
 
 /** Builds a dungeon from what one explorer at the start of a maze senses, in a page of our own. */

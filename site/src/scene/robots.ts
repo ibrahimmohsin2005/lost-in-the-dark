@@ -1,14 +1,12 @@
 /**
  * The four explorers, as listed in public/assets/explorers.json: a model is
  * swapped by editing that file alone. A model stands with its feet at y = 0 and
- * faces +z, has idle and walk clips and, ideally, a stuck clip and a node called
- * `flame` where its fire burns. A model without that node is given a torch, held
- * up by the `arm` bones (upper, fore, hand) if it names them.
+ * faces +z, has idle and walk clips and, ideally, a stuck clip, and has a node
+ * called `flame` where its fire burns.
  */
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CELL, COLS, ROWS } from '../engine/grid';
 import { dress, uniforms } from '../dungeon/shade';
@@ -29,7 +27,8 @@ export interface Entry {
   walk: string;
   idle: string;
   stuck?: string;
-  arm?: [string, string, string];
+  /** Size and strength of its fire, 1 unless it burns inside something small. */
+  flame?: number;
   /** Cells of ground one walk cycle covers, so feet do not slide. */
   stride?: number;
 }
@@ -99,45 +98,6 @@ export interface RobotView {
   dispose(): void;
 }
 
-/** How an explorer burns. Amber is pushed to gold so it stands apart from the wall torches. */
-function fireOf(id: RobotId): { light: THREE.Color; core?: THREE.Color; gain: number } {
-  if (id !== 'large') return { light: new THREE.Color(ROBOT_COLOURS[id]), gain: 1 };
-  return { light: new THREE.Color(1.0, 0.72, 0.06), core: new THREE.Color(1.3, 1.2, 0.55), gain: 1.3 };
-}
-
-/** Turns `bone` so that the line to `child` points along `want` (world space). */
-function aim(bone: THREE.Object3D, child: THREE.Object3D, want: THREE.Vector3) {
-  bone.updateWorldMatrix(true, true);
-  const from = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
-  const to = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld);
-  const turn = new THREE.Quaternion().setFromUnitVectors(to.sub(from).normalize(), want.clone().normalize());
-  const world = bone.getWorldQuaternion(new THREE.Quaternion());
-  const parent = bone.parent!.getWorldQuaternion(new THREE.Quaternion());
-  bone.quaternion.copy(parent.invert().multiply(turn.multiply(world)));
-}
-
-/** Draws a figure's parts that share a skeleton and material in one call. */
-function weld(model: THREE.Object3D) {
-  const groups = new Map<string, THREE.SkinnedMesh[]>();
-  model.traverse((o) => {
-    if (!(o instanceof THREE.SkinnedMesh)) return;
-    const material = o.material as THREE.Material;
-    const shape = Object.keys((o.geometry as THREE.BufferGeometry).attributes).sort().join();
-    const key = [material.uuid, o.skeleton.bones.map((b) => b.uuid).join(), o.bindMatrix.elements.join(), o.matrix.elements.join(), o.parent!.uuid, shape].join('|');
-    groups.set(key, [...(groups.get(key) ?? []), o]);
-  });
-  const made: THREE.BufferGeometry[] = [];
-  for (const [first, ...rest] of groups.values()) {
-    if (!first || !rest.length) continue;
-    const merged = mergeGeometries([first, ...rest].map((m) => m.geometry as THREE.BufferGeometry));
-    if (!merged) continue;
-    first.geometry = merged;
-    made.push(merged);
-    for (const other of rest) other.removeFromParent();
-  }
-  return made;
-}
-
 /** A circle of the explorer's colour on the floor, readable from the far camera. */
 function ring(colour: THREE.Color, gain: number) {
   const mesh = new THREE.Mesh(
@@ -165,24 +125,16 @@ void main() {
   return mesh;
 }
 
-const paint = (g: THREE.BufferGeometry, hex: number) => {
-  const c = new THREE.Color(hex);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
-  return g;
-};
-
 /** `env` is what polished steel reflects; only the figures are given it. */
 function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotView {
   const entry = cast[id];
   const own = new THREE.Color(ROBOT_COLOURS[id]);
-  const fire = fireOf(id);
-  const ringColour = fire.light.clone();
+  const ember = entry.flame ?? 1;
+  const ringColour = own.clone();
   const rim = own.clone().multiplyScalar(0.75);
   const model = clone(entry.model.scene);
-  const bones = new Map<string, THREE.Object3D>();
   const dressed = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   model.traverse((o) => {
-    if (!bones.has(o.name)) bones.set(o.name, o);
     if (!(o instanceof THREE.Mesh)) return;
     const source = o.material as THREE.MeshStandardMaterial;
     if (!dressed.has(source)) {
@@ -199,7 +151,6 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false;
   });
-  const geometries = weld(model);
   const materials: THREE.Material[] = [...dressed.values()];
 
   const mixer = new THREE.AnimationMixer(model);
@@ -221,19 +172,10 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
   turned.add(sized);
 
   const node = model.getObjectByName('flame');
-  let torch: THREE.Mesh | undefined;
-  if (!node) {
-    torch = new THREE.Mesh(
-      mergeGeometries([paint(new THREE.CylinderGeometry(0.045, 0.03, 0.55, 7), 0x4a3220), paint(new THREE.CylinderGeometry(0.09, 0.055, 0.12, 8).translate(0, 0.3, 0), 0x35302c)])!,
-      dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.3 })),
-    );
-    geometries.push(torch.geometry);
-    materials.push(torch.material as THREE.Material);
-    turned.add(torch);
-  }
+  if (!node) throw new Error(`${entry.glb} has no node called "flame"`);
 
   const object = new THREE.Group();
-  const circle = ring(ringColour, fire.gain);
+  const circle = ring(ringColour, 1);
   object.add(turned, circle);
   object.updateMatrixWorld(true);
   const height = new THREE.Box3().setFromObject(model, true).max.y;
@@ -252,25 +194,12 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
   let clock = 0;
   let flare = 0;
   let dim = 1;
-  const glow = () => ((circle.material as THREE.ShaderMaterial).uniforms.uGain!.value = fire.gain * (1 + flare * 0.8) * (0.4 + 0.6 * dim));
+  const glow = () => ((circle.material as THREE.ShaderMaterial).uniforms.uGain!.value = (1 + flare * 0.8) * (0.4 + 0.6 * dim));
   let last: Spot | undefined;
 
   const settle = () => {
     object.updateMatrixWorld(true);
-    if (torch) {
-      torch.position.set(0.55, height * 0.62, 0.25);
-      const [upper, fore, hand] = (entry.arm ?? []).map((n) => bones.get(n));
-      if (upper && fore && hand) {
-        const q = turned.getWorldQuaternion(new THREE.Quaternion());
-        const local = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(q);
-        aim(upper, fore, local(0.75, -0.28, 0.45));
-        aim(fore, hand, local(0.18, 0.65, 0.75));
-        object.updateMatrixWorld(true);
-        torch.position.copy(turned.worldToLocal(hand.getWorldPosition(new THREE.Vector3()))).add(new THREE.Vector3(0.03, 0.14, 0.07));
-      }
-      object.updateMatrixWorld(true);
-      torch.localToWorld(flame.set(0, 0.4, 0));
-    } else node!.getWorldPosition(flame).y += 0.05;
+    node.getWorldPosition(flame).y += 0.05 * ember;
   };
 
   const animate = () => {
@@ -313,7 +242,7 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
     setState(next) {
       state = next;
       const red = state === 'stuck' || state === 'trapped';
-      ringColour.set(red ? RED : fire.light);
+      ringColour.set(red ? RED : own);
       rim.set(red ? RED : own).multiplyScalar(0.75);
     },
     crowd(next) {
@@ -331,10 +260,10 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       animate();
     },
     fire(time) {
-      if (state !== 'stuck' && state !== 'trapped') return { colour: fire.light, core: fire.core, size: (node ? 0.3 : 0.36) * Math.sqrt(fire.gain), power: 1.25 * fire.gain * dim };
+      if (state !== 'stuck' && state !== 'trapped') return { colour: own, size: 0.3 * ember, power: 1.25 * ember * dim };
       // A guttering flame: uneven, and now and then nearly out.
       const k = state === 'trapped' ? 0.85 + 0.15 * Math.sin(time * 4) : Math.sin(time * 31) + Math.sin(time * 17.3) + Math.sin(time * 5.7) > -0.9 ? 1 : 0.35;
-      return { colour: new THREE.Color(RED), size: 0.36 * (0.55 + 0.45 * k), power: 1.25 * (0.4 + 0.6 * k) * dim };
+      return { colour: new THREE.Color(RED), size: 0.36 * (0.55 + 0.45 * k) * ember, power: 1.25 * (0.4 + 0.6 * k) * ember * dim };
     },
     update(dt) {
       clock += dt;
@@ -358,7 +287,6 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       object.removeFromParent();
       mixer.stopAllAction();
       mixer.uncacheRoot(model);
-      geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       circle.geometry.dispose();
       (circle.material as THREE.Material).dispose();

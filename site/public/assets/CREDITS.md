@@ -1,9 +1,8 @@
 # Look assets
 
 All CC0 1.0 (public domain dedication). Textures are resized to 1K WebP; models are
-simplified, their textures shrunk and compressed (meshopt). The four figures were
-converted from FBX, keeping the idle and walk clips, with cloth colours retinted.
-They are stand-ins until our own figures replace them (see explorers.json).
+simplified, their textures shrunk and compressed (meshopt). The four explorers
+(characters/) are our own work, built from the scripts in art/characters.
 
 | Asset | Author | Source | Licence | Used as |
 |---|---|---|---|---|
@@ -16,4 +15,3 @@ They are stand-ins until our own figures replace them (see explorers.json).
 | Treasure Chest | Rico Cilliers | https://polyhaven.com/a/treasure_chest | CC0 1.0 | models/treasure_chest.glb |
 | Rock 07 | Jenelle van Heerden | https://polyhaven.com/a/rock_07 | CC0 1.0 | models/rock_07.glb |
 | Stone Fire Pit | Sebastian Platen | https://polyhaven.com/a/stone_fire_pit | CC0 1.0 | models/stone_fire_pit.glb |
-| RPG Characters (Warrior, Ranger, Wizard, Rogue) | Quaternius | https://quaternius.com/packs/rpgcharacters.html (downloaded from https://opengameart.org/content/lowpoly-rpg-characters) | CC0 1.0 | models/standin_*.glb, temporary stand-ins |
