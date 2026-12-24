@@ -8,9 +8,10 @@ import type { Stage } from '../scene/stage';
 import { createBoard } from './board';
 import { el } from './dom';
 import { createEditor } from './editor';
-import { MazeDraft } from './draft';
+import { badge, MazeDraft } from './draft';
+import { createEngine } from './engine';
 import { createGallery, type Choice } from './gallery';
-import { notConnected, type Race, type Screen } from './race';
+import { liveRace, type Race, type Screen } from './race';
 import { createStore, readLink } from './store';
 import '@fontsource/alegreya/latin-500.css';
 import '@fontsource/alegreya/latin-700.css';
@@ -19,7 +20,7 @@ import '@fontsource/cinzel/latin-900.css';
 import './ui.css';
 
 export async function createApp(options: { stage: Stage; host: HTMLElement; race?: Race }) {
-  const { stage, host, race = notConnected } = options;
+  const { stage, host, race = liveRace } = options;
   const canvas = stage.renderer.domElement;
   const failed = () => void host.replaceChildren(createNotice("The dungeon didn't load. Check the connection and reload."));
 
@@ -34,6 +35,8 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
   for (const name of ['floor', 'rubble', 'dressed'])
     document.documentElement.style.setProperty(`--${name}`, `url("${new URL(`./assets/textures/${name}_diff.webp`, document.baseURI).href}")`);
 
+  // The networks start arriving now, so a race can start as soon as it is asked for.
+  const engine = createEngine();
   const store = createStore(() => localStorage);
   const quality = createQuality(stage.renderer);
   const loading = el('div', { class: 'loading', hidden: '' }, 'Lighting the torches…');
@@ -88,7 +91,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
         gallery,
         store,
         back: () => toGallery(),
-        race: (maze) => toRace(maze, () => toEditor(draft)),
+        race: () => toRace(draft),
       });
       if (import.meta.env.DEV) Object.assign(window, { editor: { draft, screenOf: board.screenOf } });
       return {
@@ -102,8 +105,10 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
       };
     });
 
-  const toRace = (maze: Parameters<Race>[0], back: () => void) =>
-    void dungeonScreen('race', ([assets, cast]) => race(maze, { stage, assets, cast, host, back, maps: () => toGallery() }));
+  const toRace = (draft: MazeDraft) =>
+    void dungeonScreen('race', ([assets, cast]) =>
+      race(draft.toMaze(), { stage, assets, cast, host, engine, name: badge(draft, gallery), back: () => toEditor(draft), maps: () => toGallery() }),
+    );
 
   const draftOf = (choice: Choice) =>
     choice.saved ? MazeDraft.saved(choice.code, choice.source) : MazeDraft.from(choice.code, choice.source);
@@ -112,10 +117,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
     gallery,
     store,
     edit: (choice) => toEditor(draftOf(choice)),
-    race(choice) {
-      const draft = draftOf(choice);
-      toRace(draft.toMaze(), () => toEditor(draft));
-    },
+    race: (choice) => toRace(draftOf(choice)),
     draw: () => toEditor(MazeDraft.blank()),
   });
   host.append(maps.element, loading);

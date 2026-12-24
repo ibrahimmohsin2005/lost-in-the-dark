@@ -1,0 +1,315 @@
+/* The race: the dungeon, a bar above it and the explorers beside it. */
+#app {
+  --race-bar: clamp(60px, 8vh, 84px);
+  --race-side: clamp(310px, 22vw, 430px);
+}
+#app[data-screen='race'][data-phase='racing'] > canvas,
+.race-view {
+  position: fixed;
+  top: var(--race-bar);
+  left: 0;
+  width: calc(100% - var(--race-side));
+  height: calc(100% - var(--race-bar));
+}
+#app[data-screen='race'] > canvas {
+  touch-action: none;
+}
+.race-view {
+  pointer-events: none;
+  overflow: hidden;
+}
+.race-view .hud {
+  position: absolute;
+}
+.race-view .hud .tag {
+  font: 700 19px var(--body);
+}
+
+.race-bar,
+.race-side {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  font-family: var(--body);
+  background: linear-gradient(rgb(38 26 17 / 78%), rgb(18 11 7 / 90%)), var(--rubble, none) 0 0 / 420px, #1b120c;
+}
+.race-bar {
+  top: 0;
+  left: 0;
+  right: var(--race-side);
+  height: var(--race-bar);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 20px;
+  border-bottom: 4px solid #0d0805;
+}
+.race-bar h2 {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+  font: 900 clamp(24px, 2.2vw, 40px) var(--head);
+  color: #ffdf94;
+  text-shadow: 0 3px 0 #3a1f08;
+}
+.race-clock {
+  min-width: 3.2em;
+  text-align: right;
+  font: 900 clamp(32px, 3vw, 54px) var(--head);
+  font-variant-numeric: tabular-nums;
+  color: #f6ead0;
+}
+.race-side {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--race-side);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-left: 4px solid #0d0805;
+  overflow-y: auto;
+}
+.runners {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.runner {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 8px 12px 10px;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 40%, #f6e8c2, #d9bd80);
+  border-left: 14px solid var(--own);
+  border-radius: 5px 9px 6px 10px;
+}
+.runner h3 {
+  margin: 0;
+  font: 900 clamp(22px, 1.6vw, 30px) var(--head);
+}
+.runner .share {
+  grid-row: span 2;
+  align-self: center;
+  font: 900 clamp(34px, 2.7vw, 50px) var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.runner .of {
+  font-size: clamp(16px, 1vw, 19px);
+  font-weight: 700;
+}
+.runner .meter {
+  grid-column: 1 / -1;
+  height: 12px;
+  margin: 6px 0;
+  background: rgb(36 20 10 / 35%);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.runner .meter i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--own);
+  box-shadow: inset 0 0 0 1px rgb(36 20 10 / 60%);
+}
+.runner .walked,
+.runner .state {
+  grid-column: 1 / -1;
+  font-size: clamp(18px, 1.2vw, 22px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.runner.alarm .state {
+  color: #a30f0f;
+  font-weight: 700;
+}
+.runner.alarm {
+  box-shadow: 0 0 0 3px #ff3b3b;
+}
+.runner.out {
+  opacity: 0.75;
+}
+.changes h3 {
+  margin: 4px 0 8px;
+  font: 900 clamp(19px, 1.3vw, 24px) var(--head);
+  color: #ffdf94;
+}
+.race-side .btn[aria-pressed='true'] {
+  color: var(--ink);
+  text-shadow: none;
+  border-color: #fff1c4;
+  background: linear-gradient(#ffe39a, #d69a35);
+}
+.race-note {
+  min-height: 2.6em;
+  margin: 6px 0 0;
+  font-size: clamp(18px, 1.2vw, 22px);
+  font-weight: 700;
+  line-height: 1.3;
+  color: #ffe6b0;
+}
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+.controls .btn {
+  min-height: 44px;
+}
+.race-slow {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffb4a0;
+}
+.race-banner {
+  position: fixed;
+  top: calc(var(--race-bar) + 14px);
+  left: calc((100% - var(--race-side)) / 2);
+  translate: -50% 0;
+  z-index: 3;
+  width: max-content;
+  max-width: calc(100% - var(--race-side) - 40px);
+  padding: 12px 28px;
+  text-align: center;
+  font: 700 clamp(20px, 1.6vw, 28px) var(--body);
+  color: var(--ink);
+  background: var(--parch);
+  border-radius: 5px 9px 6px 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+.race-over,
+.loading-hall > .race-card {
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.race-over {
+  inset: 0;
+  background: rgb(8 4 2 / 55%);
+}
+.race-card {
+  display: block;
+  box-sizing: border-box;
+  max-width: min(94vw, 900px);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 22px 30px 26px;
+  text-align: center;
+  font-family: var(--body);
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 40%, #f6e8c2, #e3ca92 70%, #c6a468);
+  border-radius: 6px 10px 7px 11px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 80%);
+}
+.race-card h2 {
+  margin: 0 0 14px;
+  font: 900 clamp(30px, 2.6vw, 48px) var(--head);
+}
+.race-card p {
+  font-size: 24px;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 18px;
+}
+.ranking {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: place;
+  text-align: left;
+}
+.ranking li {
+  counter-increment: place;
+  display: grid;
+  grid-template-columns: minmax(9em, 1fr) auto auto;
+  column-gap: 26px;
+  align-items: baseline;
+  margin-top: 10px;
+  padding: 8px 16px;
+  font-size: clamp(20px, 1.5vw, 26px);
+  font-weight: 700;
+  border-left: 14px solid var(--own);
+  border-radius: 6px;
+  background: rgb(255 250 232 / 55%);
+}
+.ranking h3 {
+  margin: 0;
+  font: 900 1.15em var(--head);
+}
+.ranking h3::before {
+  content: counter(place) '. ';
+}
+.ranking .state {
+  grid-column: 1 / -1;
+  font-weight: 500;
+}
+
+/* Waiting for the networks. */
+.loading-hall > h2 {
+  position: fixed;
+  top: 4vh;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font: 900 clamp(32px, 3.2vw, 58px) var(--head);
+  color: #ffdf94;
+  text-shadow: 0 3px 0 #3a1f08;
+}
+.loading-hall ul {
+  position: fixed;
+  left: 50%;
+  bottom: 5vh;
+  translate: -50% 0;
+  display: flex;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.loading-hall li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: clamp(200px, 18vw, 300px);
+  padding: 10px 14px;
+  font: 700 22px var(--body);
+  color: var(--ink);
+  background: var(--parch);
+  border-top: 10px solid var(--own);
+  border-radius: 6px;
+}
+.loading-hall li b {
+  font: 900 26px var(--head);
+}
+.loading-hall progress {
+  width: 100%;
+  height: 16px;
+  accent-color: #a96b12;
+}
+.loading-hall > .race-card {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: block;
+}
+.loading-hall > .race-card[hidden] {
+  display: none;
+}

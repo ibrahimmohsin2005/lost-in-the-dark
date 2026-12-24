@@ -2,6 +2,7 @@
 import { decode, type GalleryMaze, type Level } from '../engine/grid';
 import { button, el } from './dom';
 import { drawPlan, star } from './plan';
+import { HOW_MANY } from './racers';
 import type { Store } from './store';
 
 export interface Choice {
@@ -51,7 +52,7 @@ export function createGallery(options: GalleryOptions) {
     el(
       'header',
       {},
-      el('div', { class: 'title' }, el('h1', {}, 'Lost in the Dark'), el('p', {}, 'Choose a map. Four explorers race to uncover it.')),
+      el('div', { class: 'title' }, el('h1', {}, 'Lost in the Dark'), el('p', {}, `Choose a map. ${HOW_MANY} explorers race to uncover it.`)),
       el('div', { class: 'headline-actions' }, button('Draw your own', 'btn big', options.draw), button('Surprise me', 'btn big gold', surprise)),
     ),
     notice,

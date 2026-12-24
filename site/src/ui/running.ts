@@ -1,0 +1,256 @@
+/** One race on screen, from the explorers setting out to the result. */
+import { COLS, encode, type Maze } from '../engine/grid';
+import type { RobotId } from '../engine/policy';
+import type { EditKind } from '../engine/world';
+import { createDungeon } from '../scene/dungeon';
+import { ROBOT_NAMES } from '../scene/robots';
+import type { Frame, FromWorker } from '../worker/protocol';
+import { el } from './dom';
+import { createFollower, type Point } from './follow';
+import { createPicker } from './picker';
+import { RACERS } from './racers';
+import { createHud } from './raceHud';
+import type { RaceContext, Screen } from './screen';
+import { createCountdown, editWords } from './words';
+
+const INTRO_S = 0.9; // the explorers are seen standing before they set out
+const RESULT_S = 1.2; // the finish is seen before the result covers it
+const SILENT_MS = 8000; // no word from the worker for this long: it has stopped
+
+let races = 0;
+/** The speed last chosen stays for the next race. */
+let speed = 1;
+
+export interface Controls {
+  again(): void;
+}
+
+export function createRunning(maze: Maze, context: RaceContext, { again }: Controls): Screen {
+  const { stage, assets, cast, host, engine } = context;
+  const number = ++races;
+  const ids = engine.ready();
+  // The name tags belong over the canvas, which does not fill the page here.
+  const view = el('div', { class: 'race-view' });
+  host.append(view);
+  const dungeon = createDungeon({ stage, assets, cast, host: view, ids });
+  /** The maze as it stands, for the tests: nothing drawn is read from it. */
+  const truth = maze.cells.slice();
+
+  let frame: Frame | null = null;
+  let tool: EditKind | null = null;
+  let paused = false; // by the audience
+  let away = document.hidden; // the tab is hidden
+  let blind = false; // the 3D view is lost
+  let over = false;
+  let intro = INTRO_S;
+  let outro = RESULT_S;
+  let heard = performance.now();
+  let edits = 0;
+  let noteLeft = 0;
+  const countdown = createCountdown();
+  const followers = new Map<RobotId, ReturnType<typeof createFollower>>();
+  const started = () => !!frame && intro <= 0;
+
+  const halted = () => paused || away || blind;
+  const sync = () => {
+    hud.paused(paused);
+    if (started() && !over) engine.post({ type: halted() ? 'pause' : 'resume' });
+    heard = performance.now();
+  };
+  const note = (words: string) => {
+    hud.note(words);
+    noteLeft = 3;
+  };
+
+  const finishNow = () => {
+    over = true;
+    outro = 0;
+    engine.post({ type: 'pause' });
+  };
+
+  const hud = createHud(context.name, {
+    maps: context.maps,
+    again,
+    edit: context.back,
+    speed(x) {
+      speed = x;
+      hud.speed(x);
+      engine.post({ type: 'speed', x });
+    },
+    pause() {
+      if (over) return;
+      paused = !paused;
+      sync();
+    },
+    end() {
+      if (over || !frame) return;
+      finishNow();
+      showResult();
+    },
+    tool(kind) {
+      tool = kind;
+      if (!kind) picker.hide();
+      noteLeft = 0;
+    },
+  });
+  host.append(...hud.elements);
+  hud.speed(speed);
+  for (const id of RACERS) if (!ids.includes(id)) hud.missing(id);
+
+  const picker = createPicker(
+    stage,
+    () => (over ? null : tool),
+    (kind, c, r) => engine.post({ type: 'edit', id: ++edits, kind, c, r }),
+  );
+
+  const showResult = () => {
+    const byId = new Map(frame!.robots.map((r) => [r.id, r]));
+    picker.hide();
+    hud.result(frame!.ranking.map((id) => byId.get(id)!));
+  };
+
+  const take = (next: Frame) => {
+    const first = !frame;
+    frame = next;
+    // The walls changed by hand first: what was seen after it is newer.
+    for (const event of next.events) {
+      if (event.type !== 'edit') continue;
+      for (let dr = 0; dr < 2; dr++)
+        for (let dc = 0; dc < 2; dc++) {
+          dungeon.walls.setCell(event.c + dc, event.r + dr, event.kind === 'drop', event.kind);
+          truth[(event.r + dr) * COLS + event.c + dc] = event.kind === 'drop' ? 0 : 1;
+        }
+      countdown.restart();
+    }
+    for (const { id, known, sensing } of next.maps) {
+      const slot = ids.indexOf(id) as 0 | 1 | 2 | 3;
+      dungeon.fog.setKnown(slot, known, sensing);
+      if (!first) dungeon.robots[slot]!.sweep();
+    }
+    for (const runner of next.robots) {
+      const view = dungeon.robots[ids.indexOf(runner.id)]!;
+      const passed: Point[] = next.events.flatMap((e) => (e.robot === runner.id && (e.type === 'arrive' || e.type === 'bounce') ? [e] : []));
+      const follower = followers.get(runner.id);
+      if (follower) follower.push([...passed, runner]);
+      else {
+        followers.set(runner.id, createFollower(runner));
+        view.setPose(runner.x, runner.y, runner.heading);
+      }
+      const lost = runner.end === 'trapped' || runner.status === 'trapped';
+      const stuck = runner.end === 'stuck' || runner.status === 'stuck';
+      view.setState(lost ? 'trapped' : stuck ? 'stuck' : runner.status === 'done' ? 'done' : 'ok');
+      hud.runner(runner);
+      if (runner.end === 'error') engine.spoil();
+    }
+    hud.time(next.t);
+    hud.rate(next.rate, speed);
+    if (first) {
+      dungeon.settle();
+      void dungeon.walls.rise();
+    }
+    const failed = next.events.find((e) => e.type === 'done' && e.reason === 'error');
+    if (failed?.robot) note(`${ROBOT_NAMES[failed.robot]} stopped working. The others carry on.`);
+
+    const left = countdown.left(next.t, next.robots);
+    if (next.done) over = true;
+    if (over || left === null) hud.say(intro > 0 ? 'The explorers are setting out…' : '');
+    else {
+      hud.say(`Everyone still racing is trapped. Smash a wall to free them: the race ends in ${Math.ceil(left / 1000)}.`);
+      if (left === 0) engine.post({ type: 'finish' });
+    }
+  };
+
+  engine.listen((message: FromWorker) => {
+    if (message.type === 'frame' && message.race === number) {
+      if (over) return;
+      heard = performance.now();
+      take(message);
+      if (import.meta.env.DEV) Object.assign(debug, { frame: message, timings: message.timings });
+    } else if (message.type === 'editResult' && message.race === number) {
+      note(editWords(message.kind, message.result, halted()));
+    } else if (message.type === 'error' && message.race === number) {
+      over = true;
+      engine.spoil();
+      hud.broken('The race stopped unexpectedly');
+    }
+  });
+
+  const hidden = () => {
+    away = document.hidden;
+    sync();
+  };
+  const lostView = () => {
+    blind = true;
+    sync();
+  };
+  const restored = () => {
+    blind = false;
+    sync();
+  };
+  const key = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === ' ') {
+      if (!(event.target instanceof HTMLButtonElement) && !over) {
+        event.preventDefault();
+        paused = !paused;
+        sync();
+      }
+    } else if (event.key === 'd') hud.pick('drop');
+    else if (event.key === 's') hud.pick('smash');
+    else if (event.key === 'Escape') hud.pick(null);
+  };
+  const canvas = stage.renderer.domElement;
+  document.addEventListener('visibilitychange', hidden);
+  canvas.addEventListener('webglcontextlost', lostView);
+  canvas.addEventListener('webglcontextrestored', restored);
+  addEventListener('keydown', key);
+
+  const debug: Record<string, unknown> = {
+    truth,
+    drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
+    screenOf: picker.screenOf,
+    breakModel: (robot: RobotId) => engine.post({ type: 'break', robot }),
+    longest: dungeon.longest,
+    resetTimes: () => dungeon.resetTimes(),
+  };
+  if (import.meta.env.DEV) Object.assign(window, { raceDebug: debug });
+
+  engine.post({ type: 'start', race: number, code: encode(maze), speed });
+
+  return {
+    update(dt) {
+      for (const [i, id] of ids.entries()) {
+        const follower = followers.get(id);
+        if (!follower) continue;
+        const at = follower.step(dt);
+        const runner = frame!.robots.find((r) => r.id === id)!;
+        dungeon.robots[i]!.setPose(at.x, at.y, runner.heading);
+      }
+      dungeon.update(dt);
+      if (noteLeft > 0 && (noteLeft -= dt) <= 0) hud.note(tool ? `Click a spot in the maze to ${tool} a wall.` : '');
+      if (frame && intro > 0 && (intro -= dt) <= 0) {
+        hud.say('');
+        sync();
+      }
+      if (over && frame && outro > 0 && (outro -= dt) <= 0) showResult();
+      if (!over && !halted() && performance.now() - heard > SILENT_MS) {
+        over = true;
+        engine.spoil();
+        hud.broken('The race stopped responding');
+      }
+    },
+    setTier: (tier) => dungeon.setTier(tier),
+    dispose() {
+      engine.post({ type: 'stop' });
+      engine.listen(undefined);
+      document.removeEventListener('visibilitychange', hidden);
+      canvas.removeEventListener('webglcontextlost', lostView);
+      canvas.removeEventListener('webglcontextrestored', restored);
+      removeEventListener('keydown', key);
+      picker.dispose();
+      hud.elements.forEach((e) => e.remove());
+      dungeon.dispose();
+      view.remove();
+    },
+  };
+}
