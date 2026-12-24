@@ -93,10 +93,11 @@ def hair(colour):
     colour = np.asarray(colour, np.float32) / 255
 
     def fn(c):
-        strand = noise(np.stack([c.m[:, 0] * 1.0, c.m[:, 1] * 0.06, c.p[:, 2] * 0.0], 1), 520, 92)
-        lock = noise(np.stack([c.m[:, 0], c.m[:, 1] * 0.12, c.p[:, 2] * 0.0], 1), 90, 93)
-        col = np.tile(colour, (c.n, 1)) * (0.45 + 0.75 * strand)[:, None] * (0.72 + 0.55 * lock)[:, None]
-        return col, np.full(c.n, 0.66, np.float32), np.zeros(c.n, np.float32), 0.0016 * strand + 0.002 * lock
+        strand = noise(c.p, (520, 520, 22), 92)     # long vertical strands, whatever the chart does
+        lock = noise(c.p, (95, 95, 9), 93)
+        col = np.tile(colour, (c.n, 1)) * (0.55 + 0.68 * strand)[:, None] * (0.72 + 0.55 * lock)[:, None]
+        col = mix(col, colour * 0.55, step(0.5, 0.85, fbm(c.p, 24, 94)) * 0.4)
+        return col, np.full(c.n, 0.7, np.float32), np.zeros(c.n, np.float32), 0.0013 * strand + 0.0018 * lock
     return fn, (tuple(int(x * 255) for x in colour), 0, 0.7)
 
 

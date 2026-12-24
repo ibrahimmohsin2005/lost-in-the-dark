@@ -186,7 +186,7 @@ def boots(out, mat='boot', top=0.43, cuff=True, foot_scale=1.0):
                          (x - 0.040, 0.06, 0.012)], 0.012, 'strap', fw, 5, steps=24))
 
 
-def sleeves(out, mat, upper=(0.064, 0.050), fore=(0.050, 0.034), flare=0.0, creases=0.006, bracer=None):
+def sleeves(out, mat, upper=(0.064, 0.050), fore=(0.050, 0.034), flare=0.0, creases=0.006, bracer=None, shoulder=1.04):
     """Arms of the garment. `flare` widens the forearm into a hanging mouth."""
     for tag, s in (('L', 1), ('R', -1)):
         sh, el, wr = rig.head(f'upperarm.{tag}'), rig.head(f'forearm.{tag}'), rig.head(f'hand.{tag}')
@@ -200,7 +200,7 @@ def sleeves(out, mat, upper=(0.064, 0.050), fore=(0.050, 0.034), flare=0.0, crea
             return {U: 1 - k, SH: k} if p.z > el.z + 0.05 else ew(p)
         out.append(Surface(loft(up, lambda t: (*(3 * (upper[0] + (upper[1] - upper[0]) * t,)), 0.0), t=(-0.08, 1.04)),
                            14, 9, mat, uw, around(up), closed=True, lip=0, detail=wrinkle))
-        r = upper[0] * 1.04
+        r = upper[0] * shoulder
         out.append(Surface(dome(sh + V((-s * 0.012, 0, -0.008)), (s * 0.4, 0, 1), (0, -1, 0), (r, r, r), (0, 140)), 12, 6, mat,
                            lambda p, U=U, SH=f'shoulder.{tag}': {U: 0.6, SH: 0.4}, lambda p, sh=sh: sh, closed=True, lip=0))
         prof = lambda t: (*(3 * (fore[0] + (fore[1] - fore[0]) * t + flare * t ** 3,)), 0.0)
@@ -303,7 +303,7 @@ def hood(out, mat, sections, weights='head', tip=None, folds=0.006, rim_mat='tri
         out.append(Surface(lambda u, v: shell(u, 0.06 + 0.94 * v, 0.93), 20, 8, inner, weights, centre, lip=0, bake=False))
 
 
-def face(out, mat='skin', eyes=True, chin=1.645, nose=0.028, brow=0.008, brow_mat='iris'):
+def face(out, mat='skin', eyes=True, chin=1.645, nose=0.028, brow=0.008, brow_mat='iris', brow_lift=0.0):
     """A plain, shadowed face: brow, sockets, nose, cheeks. Sits inside a hood or under a hat."""
     cz = 1.735
     g = lambda x, m, w: math.exp(-((x - m) / w) ** 2)
@@ -327,4 +327,5 @@ def face(out, mat='skin', eyes=True, chin=1.645, nose=0.028, brow=0.008, brow_ma
                                lambda p, c=c: c, closed=True, lip=0, bake=False, wear_edges=False))
             out.append(Surface(dome(c + V((-s * 0.001, -0.0072, -0.0005)), (0, -1, 0), Z, (0.0048, 0.0048, 0.0028), (0, 90)), 8, 2, 'iris', 'head',
                                lambda p, c=c: c, closed=True, lip=0, bake=False, wear_edges=False))
-            out.append(Cord([(s * 0.018, -0.093, 1.752), (s * 0.036, -0.095, 1.7565), (s * 0.054, -0.083, 1.751)], 0.0030, brow_mat, 'head', 5, steps=6, taper=True))
+            out.append(Cord([(s * 0.018, -0.093 - brow_lift * 0.6, 1.752 + brow_lift), (s * 0.036, -0.095 - brow_lift * 0.6, 1.7565 + brow_lift),
+                  (s * 0.054, -0.083 - brow_lift * 0.6, 1.751 + brow_lift)], 0.0030, brow_mat, 'head', 5, steps=6, taper=True))

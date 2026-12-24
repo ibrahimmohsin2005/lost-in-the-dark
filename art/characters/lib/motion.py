@@ -16,7 +16,7 @@ class Gait:
     def __init__(self, arms, finish=None, **kw):
         self.arms, self.finish = arms, finish
         d = dict(drop=0.012, lean=0.0, head_up=0.0, stride=(-0.29, 0.26), lift=0.12, walk_drop=0.060, bob=0.024,
-                 sway=0.022, twist=7.0, feet=((-0.05, 0.0), (0.055, 0.0)), spread=3.5, turn=12.0, walk_lean=5.0)
+                 sway=0.022, twist=7.0, roll=0.0, feet=((-0.05, 0.0), (0.055, 0.0)), spread=3.5, turn=12.0, walk_lean=5.0)
         d.update(kw)
         self.__dict__.update(d)
 
@@ -28,6 +28,8 @@ class Gait:
             p[f'foot.{side}'] = (rz(s * self.turn) @ ry(s * self.spread) @ p[f'foot.{side}'][0], STILL)
 
     def trunk(self, p, spine, chest, neck, head):
+        spine, chest = spine @ ry(-self.roll * 0.6), chest @ ry(-self.roll * 0.4)
+        neck = neck @ ry(self.roll * 0.6)
         for name, q in (('spine', spine), ('chest', chest), ('neck', neck), ('head', head)):
             p[name] = (q, STILL)
 
