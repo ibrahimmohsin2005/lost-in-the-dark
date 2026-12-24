@@ -373,3 +373,20 @@ test('each explorer shows where it is heading, and stops when the race does', as
   await button(page, 'End race').click();
   await expect.poll(() => page.evaluate(() => window.raceDebug.headings().some((m: any) => m.shown))).toBe(false);
 });
+
+test('the goal is said at the start, and the result names who won', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Three explorers race to map all of it in the dark.')).toBeVisible();
+  await choose(page, 1);
+  await running(page);
+  await page.waitForTimeout(2000);
+  await expect(page.getByTestId('banner')).toHaveText('Whoever maps the whole maze with the least walking wins');
+  await expect(page.getByTestId('banner')).toBeHidden({ timeout: 6000 });
+  await button(page, '4x').click();
+  await expect(ranking(page)).toBeVisible({ timeout: 80_000 });
+  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner' };
+  const last = await state(page);
+  const winner = last.robots.find((r: any) => r.id === last.ranking[0]);
+  expect(winner.end).toBe('explored');
+  await expect(page.getByRole('dialog').getByRole('heading', { level: 2 })).toHaveText(`${names[winner.id]} mapped it with the least walking`);
+});

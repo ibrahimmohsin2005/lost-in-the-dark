@@ -77,3 +77,20 @@ export function createCountdown() {
     },
   };
 }
+
+/** What wins, shown as a race starts: the engine's ranking in plain words. */
+export const GOAL = 'Whoever maps the whole maze with the least walking wins';
+
+/**
+ * The result's title, from the ranking. A winner is named only for an explorer
+ * that mapped the maze, and "the least walking" only when nobody still going had
+ * walked less.
+ */
+export function verdict(ranked: readonly { name: string; end: RaceEnd | null; distance: number }[]): string {
+  const [first, second] = ranked.filter((r) => r.end === 'explored');
+  const going = ranked.filter((r) => !r.end);
+  if (!first) return going.length ? 'Race ended early: nobody had mapped the whole maze' : 'Nobody mapped the whole maze';
+  if (second && second.distance === first.distance) return `${first.name} and ${second.name} tie: the same walking`;
+  if (going.some((r) => r.distance < first.distance)) return `${first.name} mapped it first; the race ended before the others finished`;
+  return `${first.name} mapped it with the least walking`;
+}

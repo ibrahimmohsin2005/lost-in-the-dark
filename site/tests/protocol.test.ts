@@ -6,7 +6,7 @@ import type { Policy } from '../src/engine/policy';
 import type { EditKind } from '../src/engine/world';
 import { createEngine } from '../src/ui/engine';
 import { createFollower } from '../src/ui/follow';
-import { clock, createCountdown, doing, editWords, percent } from '../src/ui/words';
+import { clock, createCountdown, doing, editWords, percent, verdict } from '../src/ui/words';
 import { download } from '../src/worker/download';
 import { createHost, type HostDeps } from '../src/worker/host';
 import { createPace } from '../src/worker/pace';
@@ -385,5 +385,16 @@ describe('a model that failed', () => {
     expect(workers).toBe(1);
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('the title of the result', () => {
+  const r = (name: string, end: 'explored' | 'stuck' | null, distance: number) => ({ name, end, distance });
+  it('names a winner only for an explorer that mapped the maze', () => {
+    expect(verdict([r('A', 'explored', 100), r('B', 'explored', 120), r('C', 'stuck', 30)])).toBe('A mapped it with the least walking');
+    expect(verdict([r('A', 'stuck', 100), r('B', 'stuck', 120)])).toBe('Nobody mapped the whole maze');
+    expect(verdict([r('A', null, 100), r('B', 'stuck', 120)])).toBe('Race ended early: nobody had mapped the whole maze');
+    expect(verdict([r('A', 'explored', 100), r('B', null, 40)])).toContain('before the others finished');
+    expect(verdict([r('A', 'explored', 100), r('B', 'explored', 100)])).toBe('A and B tie: the same walking');
   });
 });

@@ -11,9 +11,10 @@ import { createPicker } from './picker';
 import { RACERS } from './racers';
 import { createHud } from './raceHud';
 import type { RaceContext, Screen } from './screen';
-import { createCountdown, editWords } from './words';
+import { createCountdown, editWords, GOAL } from './words';
 
 const INTRO_S = 0.9; // the explorers are seen standing before they set out
+const GOAL_S = 4; // long enough to read what wins; nothing waits for it
 const RESULT_S = 1.2; // the finish is seen before the result covers it
 const SILENT_MS = 8000; // no word from the worker for this long: it has stopped
 
@@ -43,6 +44,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   let blind = false; // the 3D view is lost
   let over = false;
   let intro = INTRO_S;
+  let goal = GOAL_S;
+  let countdownWords = '';
   let outro = RESULT_S;
   let heard = performance.now();
   let edits = 0;
@@ -99,6 +102,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   host.append(...hud.elements);
   hud.speed(speed);
   for (const id of RACERS) if (!ids.includes(id)) hud.missing(id);
+  hud.say(GOAL);
 
   const picker = createPicker(
     stage,
@@ -169,12 +173,12 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
 
     const left = countdown.left(next.t, next.robots);
     if (next.done) over = true;
-    if (over || left === null) hud.say(intro > 0 ? 'The explorers are setting out…' : '');
-    else {
-      hud.say(`No explorer can go on. Smash a wall near one: the race ends in ${Math.ceil(left / 1000)}.`);
-      if (left === 0) engine.post({ type: 'finish' });
-    }
+    countdownWords = over || left === null ? '' : `No explorer can go on. Smash a wall near one: the race ends in ${Math.ceil(left / 1000)}.`;
+    announce();
+    if (countdownWords && left === 0) engine.post({ type: 'finish' });
   };
+
+  const announce = () => hud.say(countdownWords || (!over && goal > 0 ? GOAL : ''));
 
   const hear = (message: FromWorker) => {
     if (message.type === 'frame' && message.race === number) {
@@ -262,10 +266,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       // Where the figures now stand, for the tests that watch every frame.
       if (import.meta.env.DEV) (debug.sample as (() => void) | undefined)?.();
       if (noteLeft > 0 && (noteLeft -= dt) <= 0) hud.note(tool ? `Click a spot in the maze to ${tool} a wall.` : '');
-      if (frame && intro > 0 && (intro -= dt) <= 0) {
-        hud.say('');
-        sync();
-      }
+      if (frame && intro > 0 && (intro -= dt) <= 0) sync();
+      if (frame && !halted() && goal > 0 && (goal -= dt) <= 0) announce();
       if (over && frame && outro > 0 && (outro -= dt) <= 0) showResult();
       if (!over && !halted() && performance.now() - heard > SILENT_MS) {
         fail('The race stopped responding');

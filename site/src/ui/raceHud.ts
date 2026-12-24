@@ -5,7 +5,7 @@ import { ROBOT_COLOURS, ROBOT_NAMES } from '../scene/robots';
 import type { Runner } from '../worker/protocol';
 import { button, el } from './dom';
 import { RACERS } from './racers';
-import { clock, doing, ending, percent, squares } from './words';
+import { clock, doing, ending, percent, squares, verdict } from './words';
 
 export const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -135,7 +135,7 @@ export function createHud(name: string, actions: HudActions) {
     result(ranked: readonly Runner[]) {
       say('');
       show(
-        el('h2', {}, 'Race over'),
+        el('h2', {}, verdict(ranked.map((r) => ({ name: ROBOT_NAMES[r.id], end: r.end, distance: r.distance })))),
         el(
           'ol',
           { class: 'ranking', 'data-testid': 'ranking' },
