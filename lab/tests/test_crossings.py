@@ -16,6 +16,7 @@ import pytest
 
 from darklab import robots
 from darklab.grid import Maze, decode
+from darklab.world import World
 
 GALLERY = Path(__file__).resolve().parents[2] / "site" / "public" / "data" / "gallery.json"
 ROBOTS = ("ariadne", "large", "hdplanner")
@@ -138,6 +139,55 @@ def test_no_move_crosses_a_wall_in_300_changed_races():
     print(f"crossings: {sum(r[1] for r in results)}")
     assert sum(r[1] for r in results) == 0
     assert sum(r[3] for r in results) >= 4 * RACES / 2
+
+
+class Blocker:
+    """The real policy; while it decides, a block lands on the way it is about to choose."""
+
+    def __init__(self, policy, rng: random.Random, edits: list[dict]) -> None:
+        self.policy, self.rng, self.edits = policy, rng, edits
+        self.world = None  # the race's own, once it has made one
+        self.step = 0
+
+    def choose(self, graph) -> int:
+        node = self.policy.choose(graph)
+        here, there = graph.nodes[graph.current], graph.nodes[node]
+        if self.rng.random() < 0.3:
+            x, y = (int(v) for v in there)
+            edit = {"step": self.step, "kind": "drop",
+                    "c": x // 16 - self.rng.randint(0, 1), "r": y // 16 - self.rng.randint(0, 1)}
+            if not robots._near_block(tuple(here.tolist()), edit["c"], edit["r"]):
+                self.world.edit("drop", edit["c"], edit["r"])
+                self.edits.append(edit)
+        self.step += 1
+        return node
+
+
+def blocked_race(seed: int, monkeypatch) -> tuple[str, int, int]:
+    rng = random.Random(seed)
+    robot_id = ROBOTS[seed % len(ROBOTS)]
+    maze = decode(rng.choice(json.loads(GALLERY.read_text()))["code"])
+    edits: list[dict] = []
+    blocker = Blocker(policy(robot_id), rng, edits)
+
+    class Watched(World):
+        def __init__(self, maze: Maze) -> None:
+            super().__init__(maze)
+            blocker.world = self
+
+    monkeypatch.setattr(robots, "World", Watched)
+    trace = robots.run_race(robot_id, maze, policy=blocker)
+    # Decisions are counted as the race counts them: no edit is left for later, so none waits.
+    return robot_id, crossings(maze, edits, trace.path), trace.refused
+
+
+@pytest.mark.slow
+def test_the_referee_refuses_moves_blocked_while_they_were_chosen(monkeypatch):
+    results = [blocked_race(seed, monkeypatch) for seed in range(30)]
+    print(f"\nrefused: {sum(r[2] for r in results)}, crossings: {sum(r[1] for r in results)}")
+    for robot_id in ROBOTS:
+        assert sum(r[2] for r in results if r[0] == robot_id) > 0
+    assert sum(r[1] for r in results) == 0
 
 
 def test_the_checker_reports_a_crossing_when_the_referee_is_off(monkeypatch):
