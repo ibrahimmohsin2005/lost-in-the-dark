@@ -1,5 +1,6 @@
 /**
- * The page. ?maze=81 picks a gallery maze, ?tier=0 pins the effects, ?fps=1 shows
+ * The page. With no query it is the gallery and drawing board; #m=<code> opens a
+ * shared maze. The rest are test views: ?maze=81 picks a gallery maze, ?tier=0 pins the effects, ?fps=1 shows
  * the frame rate and graphics card. ?demo=1 is a scripted walk, not a race;
  * ?style=1&view=wide|close|lit is a held picture for judging the look.
  */
@@ -8,6 +9,7 @@ import { staged } from './demo/still';
 import { createWalk } from './demo/walk';
 import { decode, type GalleryMaze } from './engine/grid';
 import { createNotice } from './notice';
+import { createApp } from './ui/app';
 import { createDungeon } from './scene/dungeon';
 import { createQuality, type Tier } from './scene/quality';
 import { loadCast } from './scene/robots';
@@ -32,16 +34,22 @@ try {
   app.replaceChildren(createNotice("This browser can't show 3D"));
 }
 
-if (stage) await start(stage);
+if (stage) {
+  watchContext();
+  if (['maze', 'demo', 'style'].some((name) => params.has(name))) await start(stage);
+  else await createApp({ stage, host: app });
+}
 
-async function start(stage: Stage) {
+function watchContext() {
   const lost = createNotice('The 3D view stopped. Waiting for it to come back…');
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault(); // without this the context never returns
     app.append(lost);
   });
   canvas.addEventListener('webglcontextrestored', () => lost.remove());
+}
 
+async function start(stage: Stage) {
   const loading = Promise.all([
     loadAssets(Math.min(8, stage.renderer.capabilities.getMaxAnisotropy())),
     loadCast(),

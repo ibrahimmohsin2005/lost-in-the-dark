@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { COLS, ROWS, decode, encode, type GalleryMaze } from '../src/engine/grid';
+import data from '../public/data/gallery.json';
 import { badge, MazeDraft, MIN_FREE } from '../src/ui/draft';
 import { createStore, linkFor, MAX_SAVED, readLink } from '../src/ui/store';
 
-const gallery: GalleryMaze[] = JSON.parse(readFileSync(new URL('../public/data/gallery.json', import.meta.url), 'utf8'));
+const gallery = data as GalleryMaze[];
 const easy12 = gallery[11]!;
 
 const free = (d: MazeDraft, c: number, r: number) => c >= 0 && r >= 0 && c < COLS && r < ROWS && d.cells[r * COLS + c] === 1;
@@ -199,7 +199,7 @@ describe('saved mazes and links', () => {
   it('saves, lists and deletes', () => {
     const box = memory();
     const kept = createStore(() => box);
-    expect(store.list()).toEqual([]);
+    expect(kept.list()).toEqual([]);
     expect(kept.save({ code: easy12.code, source: 12 }).ok).toBe(true);
     expect(kept.save({ code: easy12.code, source: 12 }).ok).toBe(true);
     expect(kept.list()).toEqual([{ code: easy12.code, source: 12 }]);

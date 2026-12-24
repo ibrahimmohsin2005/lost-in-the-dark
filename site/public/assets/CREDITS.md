@@ -15,3 +15,14 @@ simplified, their textures shrunk and compressed (meshopt). The four explorers
 | Treasure Chest | Rico Cilliers | https://polyhaven.com/a/treasure_chest | CC0 1.0 | models/treasure_chest.glb |
 | Rock 07 | Jenelle van Heerden | https://polyhaven.com/a/rock_07 | CC0 1.0 | models/rock_07.glb |
 | Stone Fire Pit | Sebastian Platen | https://polyhaven.com/a/stone_fire_pit | CC0 1.0 | models/stone_fire_pit.glb |
+
+## Fonts
+
+SIL Open Font License 1.1, served from the site (bundled from the Fontsource packages). Licence texts are in fonts/.
+
+| Font | Author | Source | Licence | Used as |
+|---|---|---|---|---|
+| Cinzel | Natanael Gama | https://github.com/NDISCOVER/Cinzel | OFL 1.1 | headings and buttons |
+| Alegreya | Juan Pablo del Peral, Huerta Tipografica | https://github.com/huertatipografica/Alegreya | OFL 1.1 | body text |
+
+The parchment and ink of the maze plans are drawn by the site itself.
