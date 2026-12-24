@@ -15,6 +15,7 @@ export interface Count {
   jumps: number; // ticks in which it moved further than time allows
   refused: number;
   bounces: number;
+  walled: number; // held between two walls
   trapped: number;
   freed: number;
   explored: number;
@@ -26,7 +27,7 @@ export interface Tally {
 }
 
 const blankCount = (): Count =>
-  ({ races: 0, crossings: 0, jumps: 0, refused: 0, bounces: 0, trapped: 0, freed: 0, explored: 0 });
+  ({ races: 0, crossings: 0, jumps: 0, refused: 0, bounces: 0, walled: 0, trapped: 0, freed: 0, explored: 0 });
 
 export const blankTally = (): Tally =>
   ({ robots: Object.fromEntries(ROBOTS.map((id) => [id, blankCount()])), edits: { drop: 0, smash: 0 } });
@@ -183,7 +184,10 @@ export async function changedRace(
       heading.set(id, { from: way.to, to: way.from });
       tally.robots[id]!.bounces++;
     } else if (event.type === 'refused') tally.robots[id]!.refused++;
-    else if (event.type === 'trapped') tally.robots[id]!.trapped++;
+    else if (event.type === 'trapped') {
+      tally.robots[id]!.trapped++;
+      if (event.reason === 'walled in') tally.robots[id]!.walled++;
+    }
     else if (event.type === 'freed') tally.robots[id]!.freed++;
   };
 

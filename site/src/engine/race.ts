@@ -269,6 +269,7 @@ export class Race {
   }
 
   private end(runner: Runner, reason: RaceEnd): void {
+    if (reason === 'explored') this.free(runner); // shut in, then left with nothing to find
     runner.mode = 'done';
     runner.end = reason;
     this.emit({ t: this.t, robot: runner.id, type: 'done', reason });
@@ -357,6 +358,7 @@ export class Race {
       if (!this.unseenByAll(c, r)) return { ok: false, why: 'nothing' };
       // Saying that nothing changed would tell what lies where nobody has looked.
       this.lastEdit = this.t;
+      this.emit({ t: this.t, type: 'edit', kind, c, r });
       return { ok: true };
     }
     this.lastEdit = this.t;
