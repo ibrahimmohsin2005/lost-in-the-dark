@@ -61,6 +61,8 @@ export interface RobotState {
   end: RaceEnd | null;
   /** Why it waits for an edit, while it does. */
   waiting: Waiting | null;
+  /** Where the move its model chose ends, while it is on the way there. */
+  target: Spot | null;
   known: Uint8Array; // its own belief per cell: 0 unknown, 1 floor, 2 wall
   sensing: Uint8Array; // 1 for the cells its latest look reached
 }
@@ -486,13 +488,14 @@ export class Race {
 
   snapshot(): RaceState {
     const robots = this.runners.map((runner): RobotState => {
-      const { id, explorer, heading, area, end, waiting } = runner;
+      const { id, explorer, heading, area, end, waiting, segment, mode } = runner;
+      const target = mode === 'move' && segment && !segment.back && !segment.held ? centre(segment.to) : null;
       const status: Status = runner.mode === 'done' ? 'done'
         : runner.trapped ? 'trapped' : runner.stuck ? 'stuck' : 'ok';
       return {
         id, ...position(runner), heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
         distance: explorer.distance, area, share: runner.share, moves: explorer.steps - explorer.refused,
-        refused: explorer.refused, status, end, waiting,
+        refused: explorer.refused, status, end, waiting, target,
         known: explorer.belief.cells.slice(), sensing: explorer.belief.lit.slice(),
       };
     });

@@ -16,6 +16,7 @@ import { uniforms } from '../dungeon/shade';
 import { candleFlames } from '../dungeon/story';
 import { createFog, type Fog } from './fog';
 import type { Tier } from './quality';
+import { createHeadings } from './heading';
 import { createRobots, createTags, IDS, share, spread, type Cast, type RobotId, type RobotView } from './robots';
 import type { Stage, View } from './stage';
 import { createWalls, type Walls } from './walls';
@@ -54,6 +55,8 @@ export interface Dungeon {
   walls: Walls;
   fog: Fog;
   robots: RobotView[];
+  /** Where each is heading, by the same slot. */
+  headings: ReturnType<typeof createHeadings>;
   /** Advances everything by dt seconds. */
   update(dt: number): void;
   /** Finishes any building, fading and light at once, for a first picture or a still. */
@@ -85,13 +88,14 @@ export function createDungeon(options: DungeonOptions): Dungeon {
   const walls = createWalls(assets, (c, r, wall) => fog.observe(c, r, wall));
   const robots = createRobots(ids, cast, env.texture);
   const flames = createFlames(400);
+  const headings = createHeadings(ids);
   const torchLight = createLightMap();
   const flameLight = createLightMap();
   uniforms.uTorchL.value = torchLight.light;
   uniforms.uTorchF.value = torchLight.from;
   uniforms.uFlameL.value = flameLight.light;
   uniforms.uFlameF.value = flameLight.from;
-  stage.scene.add(walls.object, fog.object, ...robots.map((r) => r.object), flames.object);
+  stage.scene.add(walls.object, fog.object, ...robots.map((r) => r.object), flames.object, headings.object);
   const tags = createTags(host, robots);
   const canvas = stage.renderer.domElement;
   // After whatever moved the camera or the explorers this frame.
@@ -210,6 +214,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
     walls,
     fog,
     robots,
+    headings,
     longest,
     lightLag: () =>
       Math.max(
@@ -249,6 +254,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
       waited.torch = busy ? waited.torch + 1 : 0;
       arrange(step);
       for (const r of robots) r.update(step);
+      headings.update(robots.map((r) => r.object.position));
       timed('fading', () => {
         walls.update(step);
         fog.update(step);
@@ -294,6 +300,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
       untag();
       tags.dispose();
       robots.forEach((r) => r.dispose());
+      headings.dispose();
       walls.dispose();
       fog.dispose();
       flames.dispose();

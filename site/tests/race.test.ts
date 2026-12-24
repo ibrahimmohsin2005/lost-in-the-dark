@@ -534,3 +534,27 @@ describe('smashed walls are announced (R28)', () => {
     expect(count(events, 'freed')).toBe(1);
   });
 });
+
+describe('where an explorer is heading', () => {
+  it('is the target its model chose, and nothing while it has none', async () => {
+    const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
+    const events = await race.tick(100);
+    const decided = events.find((e) => e.type === 'decide') as Extract<RaceEvent, { type: 'decide' }>;
+    expect(robot(race).target).toEqual(decided.target);
+    // Shut in on both sides of its path, it is heading nowhere.
+    await wait(race, 700);
+    race.edit('drop', 1, 2);
+    race.speed = 0.01;
+    await wait(race, 2000);
+    race.edit('drop', 5, 2);
+    expect(robot(race)).toMatchObject({ status: 'trapped', target: null });
+  });
+
+  it('is nothing once it is done', async () => {
+    const race = new Race(openMaze(), { ariadne: { scores: () => Promise.reject(new Error('broken')), choose: async () => 0 } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await race.tick(100);
+    expect(robot(race)).toMatchObject({ status: 'done', target: null });
+    vi.restoreAllMocks();
+  });
+});

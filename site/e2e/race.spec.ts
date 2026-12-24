@@ -355,3 +355,21 @@ for (const id of [81, 120]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('each explorer shows where it is heading, and stops when the race does', async ({ page }) => {
+  await choose(page, 81);
+  await running(page);
+  await button(page, 'Pause').click();
+  await page.waitForTimeout(800);
+  const { marks, robots } = await page.evaluate(() => ({ marks: window.raceDebug.headings(), robots: window.raceDebug.frame.robots }));
+  expect(robots.filter((r: any) => r.target).length).toBeGreaterThan(0);
+  for (const r of robots) {
+    const mark = marks.find((m: any) => m.id === r.id);
+    expect(mark.shown).toBe(!!r.target);
+    if (!r.target) continue;
+    expect(mark.x).toBeCloseTo(r.target.x / 16 - COLS / 2, 3);
+    expect(mark.z).toBeCloseTo(r.target.y / 16 - ROWS / 2, 3);
+  }
+  await button(page, 'End race').click();
+  await expect.poll(() => page.evaluate(() => window.raceDebug.headings().some((m: any) => m.shown))).toBe(false);
+});

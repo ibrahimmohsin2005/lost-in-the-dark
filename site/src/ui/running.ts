@@ -1,5 +1,5 @@
 /** One race on screen, from the explorers setting out to the result. */
-import { COLS, encode, type Maze } from '../engine/grid';
+import { CELL, COLS, encode, ROWS, type Maze } from '../engine/grid';
 import type { RobotId } from '../engine/policy';
 import type { EditKind } from '../engine/world';
 import { createDungeon } from '../scene/dungeon';
@@ -62,7 +62,10 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     noteLeft = 3;
   };
 
+  const clearHeadings = () => ids.forEach((_, i) => dungeon.headings.aim(i, null));
+
   const finishNow = () => {
+    clearHeadings();
     over = true;
     outro = 0;
     engine.post({ type: 'pause' });
@@ -112,6 +115,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
 
   /** The race is lost: this card stays, and no result follows it. */
   const fail = (words: string) => {
+    clearHeadings();
     over = true;
     outro = 0;
     engine.spoil();
@@ -148,6 +152,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       // Seeing nowhere new to go is not being trapped: no red flame and no tag for that.
       const lost = runner.end === 'trapped' || (runner.status === 'trapped' && runner.waiting !== 'stopped');
       const stuck = runner.end === 'stuck' || runner.status === 'stuck';
+      // Its network's own choice; nothing once the race is called.
+      dungeon.headings.aim(ids.indexOf(runner.id), runner.target && !next.done ? { x: runner.target.x / CELL - COLS / 2, z: runner.target.y / CELL - ROWS / 2 } : null);
       view.setState(lost ? 'trapped' : stuck ? 'stuck' : runner.status === 'done' ? 'done' : 'ok');
       hud.runner(runner);
       if (runner.end === 'error') engine.spoil();
@@ -229,6 +235,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     known: dungeon.fog.known,
     drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
     screenOf: picker.screenOf,
+    headings: () => dungeon.headings.marks(),
     breakModel: (robot: RobotId) => engine.post({ type: 'break', robot }),
     /** The worker says no more about this race. */
     mute: () => engine.post({ type: 'stop' }),
