@@ -117,14 +117,17 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
     stage.frame({ points: knownPoints(walls.built, stands), elevation: 58, azimuth: -4, fill: 0.975 }, ease);
   };
 
-  const rebuilt = () => {
-    timed('darkness', () => fog.reveal(walls.built));
-    timed('light walls', () => {
-      torchLight.setKnown(walls.built);
-      flameLight.setKnown(walls.built);
-    });
-    timed('camera', () => follow(true));
-  };
+  /** What has to follow new rock, one part to a frame so none carries it all. */
+  const follows = [
+    () => timed('darkness', () => fog.reveal(walls.built)),
+    () =>
+      timed('light walls', () => {
+        torchLight.setKnown(walls.built);
+        flameLight.setKnown(walls.built);
+      }),
+    () => timed('camera', () => follow(true)),
+  ];
+  let due: (() => void)[] = [];
 
   const arrange = (dt: number) => {
     const free = (x: number, z: number) => isFloor(walls.built, Math.floor(x + COLS / 2), Math.floor(z + ROWS / 2));
@@ -141,7 +144,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
   };
 
   /** Brings the fires and their light up to date. */
-  const burn = (dt: number, budget: { torches: number; flames: number; tiles: number }) => {
+  const burn = (dt: number, budget: { torches: number; flames: number; torchTiles: number; flameTiles: number }) => {
     const all = [...walls.plan.torches, ...edgeTorches()];
     const stands = robots.map((r) => r.object.position);
     // Wall torches burn lower where an explorer stands, so its own colour carries.
@@ -176,8 +179,8 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
     });
     flames.set(fires);
     // A few shares and squares a frame, so no frame carries a whole relighting.
-    timed('torch light', () => torchLight.bake(sources, budget.torches, budget.tiles));
-    timed('flame light', () => flameLight.bake(own, budget.flames, budget.tiles));
+    timed('torch light', () => torchLight.bake(sources, budget.torches, budget.torchTiles));
+    timed('flame light', () => flameLight.bake(own, budget.flames, budget.flameTiles));
   };
 
   return {
@@ -204,14 +207,19 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
         const name = built ? 'rock' : 'stone';
         longest[name] = Math.max(longest[name] ?? 0, performance.now() - started);
       }
-      if (built) rebuilt();
+      // A frame that rebuilt something does nothing else heavy.
+      const heavy = performance.now() - started > 1;
+      if (built) due = [...follows];
+      else if (!heavy) due.shift()?.();
+      const busy = heavy || due.length > 0;
       arrange(step);
       for (const r of robots) r.update(step);
       timed('fading', () => {
         walls.update(step);
         fog.update(step);
       });
-      burn(step, { torches: 1, flames: 1, tiles: 48 });
+      // The explorers' own light goes on following them; the wall torches can wait.
+      burn(step, { torches: busy ? 0 : 1, torchTiles: busy ? 0 : 48, flames: heavy ? 0 : 1, flameTiles: heavy ? 0 : 48 });
       sinceFrame += step;
       if (sinceFrame > 0.5) {
         sinceFrame = 0;
@@ -224,6 +232,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
       seen = fog.version;
       walls.setKnown(fog.known);
       walls.settle();
+      due = [];
       fog.reveal(walls.built);
       fog.settle();
       torchLight.setKnown(walls.built);
@@ -231,7 +240,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
       arrange(Infinity);
       for (const r of robots) r.update(0);
       for (const t of walls.plan.torches) ignited.set(`${t.x},${t.z},${t.nx},${t.nz}`, 1);
-        burn(0, { torches: Infinity, flames: Infinity, tiles: Infinity });
+      burn(0, { torches: Infinity, flames: Infinity, torchTiles: Infinity, flameTiles: Infinity });
       follow(false);
     },
     hold(view) {

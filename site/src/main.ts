@@ -52,7 +52,7 @@ async function start(stage: Stage) {
   const dungeon = createDungeon({ stage, assets, cast, host: app });
 
   const still = params.has('style');
-  const scripted = params.has('demo');
+  const scripted = import.meta.env.DEV && params.has('demo'); // not in the published site
   const walk = still ? undefined : createWalk(dungeon, maze, scripted);
 
   const tier = ([0, 1, 2, 3, 4] as const).find((t: Tier) => t === number('tier'));
