@@ -8,19 +8,20 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { decode } from '../../src/engine/grid';
 import { loadPolicy, type Policy } from '../../src/engine/policy';
 import { runRace, type Edit, type Trace } from '../../src/engine/world';
+import hdplanner from '../fixtures/parity-hdplanner.json';
 import ariadne from '../fixtures/parity-ariadne.json';
 import large from '../fixtures/parity-large.json';
 
 export const SHARDS = 5;
-export const ROBOTS = ['ariadne', 'large'] as const;
-const FIXTURES = { ariadne, large };
+export const ROBOTS = ['ariadne', 'large', 'hdplanner'] as const;
+const FIXTURES = { ariadne, large, hdplanner };
 
 interface Recorded extends Omit<Trace, 'path'> {
   maze: string;
   code: string;
   edits: unknown[];
   path: number[][];
-  graphs: number[][]; // [nodes, edges] of each graph
+  graphs: number[][]; // [nodes, edges, ...beacons] of each graph
 }
 
 export function modelBytes(id: string): ArrayBuffer {
@@ -54,7 +55,7 @@ export function parity(shard: number): void {
         onPlan: ({ graph }) => {
           let edges = 0;
           for (const edge of graph.adj) edges += edge;
-          graphs.push([graph.n, edges]);
+          graphs.push([graph.n, edges, ...('beacons' in graph ? (graph.beacons as number[]) : [])]);
         },
       });
       expect(firstDifference(graphs, python.graphs)).toBe('same');

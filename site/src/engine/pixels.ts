@@ -42,9 +42,12 @@ export function lineOffsets(dx: number, dy: number): Int32Array {
   return out;
 }
 
-/** Whether every pixel of the walk a -> b, both ends included, is free. Both ends must be inside. */
+/**
+ * Whether every pixel of the walk a -> b, both ends included, is free (or is
+ * `also`). Both ends must be inside.
+ */
 export function walkClear(
-  map: Uint8Array, width: number, ax: number, ay: number, bx: number, by: number,
+  map: Uint8Array, width: number, ax: number, ay: number, bx: number, by: number, also = FREE_PX,
 ): boolean {
   const w = Math.abs(bx - ax);
   const h = Math.abs(by - ay);
@@ -53,7 +56,7 @@ export function walkClear(
   let at = ay * width + ax;
   let error = w - h;
   for (let left = w + h; ; left--) {
-    if (map[at] !== FREE_PX) return false;
+    if (map[at] !== FREE_PX && map[at] !== also) return false;
     if (left === 0) return true;
     if (error > 0) {
       at += sx;

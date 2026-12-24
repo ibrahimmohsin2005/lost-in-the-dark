@@ -8,6 +8,7 @@
  * NUS-ME, MIT licence (see public/models/LICENSE-ariadne.txt).
  */
 import { CELL, COLS, ROWS, startPx, toPixels, type Maze } from './grid';
+import { BeaconBuffers, buildBeacon } from './graphBeacon';
 import { buildUniform, UniformBuffers, type Graph } from './graphUniform';
 import { FREE_PX, HEIGHT, lineOffsets, SENSOR_RANGE, UNKNOWN_PX, walkClear, WALL_PX, WIDTH } from './pixels';
 import type { Policy, RobotId } from './policy';
@@ -19,8 +20,8 @@ const EXPLORED_LEFT = 250; // explored: at most this many reachable pixels unsee
 const STUCK_WINDOW = 20;
 const STUCK_SPOTS = 2;
 const DROP_MARGIN = 14; // a block this close to the robot is not dropped
-/** A node's utility below this becomes 0. HDPlanner has its own graph and no entry. */
-const MIN_UTILITY: Partial<Record<RobotId, number>> = { ariadne: 3, large: 5, ours: 5 };
+/** On the uniform graph, a node's utility below this becomes 0. */
+const MIN_UTILITY: Record<Exclude<RobotId, 'hdplanner'>, number> = { ariadne: 3, large: 5, ours: 5 };
 
 export type Point = [x: number, y: number];
 export type EditKind = 'drop' | 'smash';
@@ -32,6 +33,7 @@ const inside = ([x, y]: Point) => x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT;
 export class World {
   readonly pixels: Uint8Array;
   private labels: Int32Array | null = null; // 4-connected free regions, 0 = wall
+  private half: Uint8Array | null = null;
 
   constructor(maze: Maze) {
     this.pixels = toPixels(maze);
@@ -55,8 +57,23 @@ export class World {
         }
       }
     }
-    if (changed) this.labels = null;
+    if (changed) this.labels = this.half = null;
     return changed;
+  }
+
+  /** The half-size map, which HDPlanner senses: a half pixel is wall if any of its four is. */
+  halfPixels(): Uint8Array {
+    if (this.half) return this.half;
+    const half = new Uint8Array(this.pixels.length / 4);
+    for (let y = 0; y < HEIGHT; y += 2) {
+      for (let x = 0; x < WIDTH; x += 2) {
+        const at = y * WIDTH + x;
+        const { pixels } = this; // WALL_PX < FREE_PX, so the minimum is "wall if any"
+        half[(y / 2) * (WIDTH / 2) + x / 2] = Math.min(
+          pixels[at]!, pixels[at + 1]!, pixels[at + WIDTH]!, pixels[at + WIDTH + 1]!);
+      }
+    }
+    return (this.half = half);
   }
 
   /** Whether the walk from a to b stays on free pixels of the real maze. */
@@ -146,19 +163,18 @@ export function frontierPoints(
 export class Belief {
   readonly grid = new Uint8Array(WIDTH * HEIGHT); // starts all UNKNOWN_PX
   private readonly words = new Uint32Array(this.grid.buffer); // BLOCK pixels each
-  private half: Uint8Array | null = null;
   private readonly blockFree = new Uint8Array((WIDTH / BLOCK) * (HEIGHT / BLOCK));
   private readonly blockUnknown = new Uint8Array((WIDTH / BLOCK) * (HEIGHT / BLOCK));
 
   /** `scale` 2 is HDPlanner's sensor, which works on the half-size map. */
-  constructor(readonly sensorPx = SENSOR_RANGE, readonly scale = 1) {}
+  constructor(readonly sensorPx = SENSOR_RANGE, readonly scale: 1 | 2 = 1) {}
 
   /** Look around from `pos`. True if an already known pixel changed. */
   sense(world: World, pos: Point): boolean {
     const scale = this.scale;
     const width = WIDTH / scale;
     const height = HEIGHT / scale;
-    const pixels = scale > 1 ? this.downsample(world.pixels) : world.pixels;
+    const pixels = scale === 2 ? world.halfPixels() : world.pixels;
     const px = Math.floor(pos[0] / scale);
     const py = Math.floor(pos[1] / scale);
     const grid = this.grid;
@@ -184,21 +200,6 @@ export class Belief {
       }
     }
     return changed;
-  }
-
-  /** A half pixel is wall if any of its pixels is (WALL_PX < FREE_PX). */
-  private downsample(pixels: Uint8Array): Uint8Array {
-    const scale = this.scale;
-    const width = WIDTH / scale;
-    const half = (this.half ??= new Uint8Array(width * (HEIGHT / scale)));
-    half.fill(FREE_PX);
-    for (let y = 0; y < HEIGHT; y++) {
-      for (let x = 0; x < WIDTH; x++) {
-        const at = Math.floor(y / scale) * width + Math.floor(x / scale);
-        half[at] = Math.min(half[at]!, pixels[y * WIDTH + x]!);
-      }
-    }
-    return half;
   }
 
   /** Feel the wall that stopped a move from a to b (both inside the map). */
@@ -283,20 +284,26 @@ export class Explorer {
   distance = 0;
   refused = 0;
   stuckAt: number | null = null;
-  private readonly minUtility: number;
+  private readonly buildGraph: () => Graph;
   private readonly visited = new Set<number>();
   private readonly spots: Point[]; // the start, then after every move and refused move
-  private readonly buffers = new UniformBuffers();
 
   constructor(robotId: RobotId, readonly world: World, start: Point, private readonly policy: Policy) {
-    const minUtility = MIN_UTILITY[robotId];
-    if (minUtility === undefined) throw new Error(`no graph for ${robotId} yet`);
-    this.minUtility = minUtility;
-    this.belief = new Belief();
     this.pos = start;
     this.path = [start];
     this.spots = [start];
     this.visited.add(start[1] * WIDTH + start[0]);
+    if (robotId === 'hdplanner') {
+      // Its sensor works on the half-size map, and its lattice starts where it does.
+      this.belief = new Belief(SENSOR_RANGE, 2);
+      const buffers = new BeaconBuffers();
+      this.buildGraph = () => buildBeacon(this.belief, this.pos, start, this.visited, SENSOR_RANGE, buffers);
+    } else {
+      this.belief = new Belief();
+      const buffers = new UniformBuffers();
+      const minUtility = MIN_UTILITY[robotId];
+      this.buildGraph = () => buildUniform(this.belief, this.pos, this.visited, minUtility, buffers);
+    }
     this.look();
   }
 
@@ -322,7 +329,7 @@ export class Explorer {
   }
 
   async plan(): Promise<Plan> {
-    const graph = buildUniform(this.belief, this.pos, this.visited, this.minUtility, this.buffers);
+    const graph = this.buildGraph();
     const waiting = !graph.neighbours.length ? 'trapped'
       : graph.utility.every((u) => u === 0) ? 'stopped' : null;
     if (waiting) return { graph, waiting, target: null };

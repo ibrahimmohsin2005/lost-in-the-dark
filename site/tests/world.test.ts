@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Maze } from '../src/engine/grid';
+import { startPx, type Maze } from '../src/engine/grid';
+import { buildBeacon } from '../src/engine/graphBeacon';
 import { FREE_PX, lineOffsets, UNKNOWN_PX, WALL_PX, WIDTH } from '../src/engine/pixels';
 import type { Policy } from '../src/engine/policy';
 import { Belief, Explorer, runRace, World, type Point } from '../src/engine/world';
@@ -129,6 +130,40 @@ describe('an explorer with no move', () => {
   });
 });
 
-it('has no graph for HDPlanner yet', () => {
-  expect(() => new Explorer('hdplanner', new World(openMaze()), START, firstMove)).toThrow(/no graph/);
+describe("HDPlanner's graph", () => {
+  const nodeAt = (g: { nodes: Int32Array }, i: number) => [g.nodes[2 * i]!, g.nodes[2 * i + 1]!];
+
+  // No fixture race refuses a move, so this filter is checked here.
+  it('offers no move whose full-size walk meets a known wall', () => {
+    const maze = openMaze();
+    const start = startPx(maze);
+    const belief = new Belief(80, 2);
+    belief.sense(new World(maze), start);
+    const build = () => buildBeacon(belief, start, start, new Set());
+    const before = build();
+    const move = before.neighbours.at(-1)!;
+    const target = nodeAt(before, move);
+    const walk = lineOffsets(target[0]! - start[0], target[1]! - start[1]);
+    const quarter = 2 * Math.floor(walk.length / 8); // in a half pixel that holds no node
+    belief.grid[(start[1] + walk[quarter + 1]!) * WIDTH + start[0] + walk[quarter]!] = WALL_PX;
+    const after = build();
+    const offered = after.neighbours.map((i) => nodeAt(after, i).join());
+    expect(offered).not.toContain(target.join());
+    expect(offered.length).toBeGreaterThan(0);
+  });
+
+  // No fixture race has this many, so the cut is checked here.
+  it('uses only the first 25 beacons', () => {
+    const belief = new Belief(80, 2);
+    // Separate known patches: none can walk to another, so thinning drops none.
+    for (let y = 40; y < 440; y += 40) {
+      for (let x = 40; x < 600; x += 40) {
+        for (let v = y - 4; v < y + 6; v++) belief.grid.fill(FREE_PX, v * WIDTH + x - 4, v * WIDTH + x + 6);
+      }
+    }
+    const graph = buildBeacon(belief, [40, 40], [40, 40], new Set());
+    const useful = [...graph.utility.keys()].filter((i) => graph.utility[i]! > 0);
+    expect(useful.length).toBeGreaterThan(25);
+    expect(graph.beacons).toEqual(useful.slice(0, 25));
+  });
 });

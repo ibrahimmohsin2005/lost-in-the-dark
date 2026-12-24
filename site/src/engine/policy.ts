@@ -1,8 +1,10 @@
 /**
  * The explorers' trained networks, run by onnxruntime-web. The inputs are those
- * of model_inputs in lab/darklab/robots.py, whose docstring describes them.
+ * of model_inputs in lab/darklab/robots.py, whose docstring describes them: one
+ * set for the uniform graph and one for HDPlanner's beacon graph.
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { MAX_BEACONS, type BeaconGraph } from './graphBeacon';
 import { K_NEAREST, type Graph } from './graphUniform';
 
 // No worker threads: they need server headers, and one order of sums on every run.
@@ -25,26 +27,48 @@ export function setWasmFolder(url: string): void {
   ort.env.wasm.wasmPaths = url;
 }
 
+const BEACON_SLOTS = 25;
+
 /** Reused input arrays, grown when a graph is larger than any before. */
 class Inputs {
   private features = new Float32Array(0);
   private mask = new Float32Array(0);
-  private readonly current = new BigInt64Array(1); // node 0: always the robot's
-  private readonly edges = new BigInt64Array(K_NEAREST);
-  private readonly padding = new BigInt64Array(K_NEAREST);
+  private readonly current = new BigInt64Array(1);
+  private readonly edges: BigInt64Array;
+  private readonly padding: BigInt64Array;
+  private readonly centres = new BigInt64Array(MAX_BEACONS);
+  private readonly centreMask = new BigInt64Array(MAX_BEACONS);
 
-  feeds({ n, nodes, adj, utility, visited, current, neighbours }: Graph): Record<string, ort.Tensor> {
-    if (this.features.length < 4 * n) this.features = new Float32Array(4 * n);
+  constructor(private readonly beacon: boolean) {
+    const slots = beacon ? BEACON_SLOTS : K_NEAREST;
+    this.edges = new BigInt64Array(slots);
+    this.padding = new BigInt64Array(slots);
+  }
+
+  feeds(g: Graph): Record<string, ort.Tensor> {
+    const { n, nodes, adj, utility, visited, current, neighbours } = g;
+    const width = this.beacon ? 5 : 4;
+    if (this.features.length < width * n) this.features = new Float32Array(width * n);
     if (this.mask.length < n * n) this.mask = new Float32Array(n * n);
-    const features = this.features.subarray(0, 4 * n);
+    const features = this.features.subarray(0, width * n);
     const mask = this.mask.subarray(0, n * n);
     for (let i = 0; i < n; i++) {
-      features[4 * i] = nodes[2 * i]! / 640;
-      features[4 * i + 1] = nodes[2 * i + 1]! / 640;
-      features[4 * i + 2] = utility[i]! / 50;
-      features[4 * i + 3] = visited[i]!;
+      if (this.beacon) {
+        features[5 * i] = (nodes[2 * i]! - nodes[2 * current]!) / 300;
+        features[5 * i + 1] = (nodes[2 * i + 1]! - nodes[2 * current + 1]!) / 300;
+        features[5 * i + 2] = utility[i]!;
+        features[5 * i + 3] = visited[i]!;
+        features[5 * i + 4] = 0;
+      } else {
+        features[4 * i] = nodes[2 * i]! / 640;
+        features[4 * i + 1] = nodes[2 * i + 1]! / 640;
+        features[4 * i + 2] = utility[i]! / 50;
+        features[4 * i + 3] = visited[i]!;
+      }
     }
     for (let i = 0; i < n * n; i++) mask[i] = adj[i] ? 0 : 1;
+
+    const slots = this.edges.length;
     this.current[0] = BigInt(current);
     this.edges.fill(0n);
     this.padding.fill(1n);
@@ -53,20 +77,33 @@ class Inputs {
       this.edges[i + 1] = BigInt(node);
       this.padding[i + 1] = 0n;
     });
-    return {
-      node_inputs: new ort.Tensor('float32', features, [1, n, 4]),
+    const feeds: Record<string, ort.Tensor> = {
+      node_inputs: new ort.Tensor('float32', features, [1, n, width]),
       edge_mask: new ort.Tensor('float32', mask, [1, n, n]),
       current_index: new ort.Tensor('int64', this.current, [1, 1, 1]),
-      edge_inputs: new ort.Tensor('int64', this.edges, [1, 1, K_NEAREST]),
-      edge_padding_mask: new ort.Tensor('int64', this.padding, [1, 1, K_NEAREST]),
+      edge_inputs: new ort.Tensor('int64', this.edges, this.beacon ? [1, slots, 1] : [1, 1, slots]),
+      edge_padding_mask: new ort.Tensor('int64', this.padding, [1, 1, slots]),
     };
+    if (!this.beacon) return feeds;
+
+    this.centres.fill(0n);
+    (g as BeaconGraph).beacons.forEach((node, i) => {
+      this.centres[i] = BigInt(node);
+      features[5 * node + 4] = 1;
+    });
+    // 1 wherever the slot holds 0, so node 0 is never picked as a beacon (as the authors have it).
+    this.centres.forEach((node, i) => {
+      this.centreMask[i] = node === 0n ? 1n : 0n;
+    });
+    feeds.center_index = new ort.Tensor('int64', this.centres, [1, 1, MAX_BEACONS]);
+    feeds.center_mask = new ort.Tensor('int64', this.centreMask, [1, 1, MAX_BEACONS]);
+    return feeds;
   }
 }
 
 export async function loadPolicy(id: RobotId, bytes: ArrayBuffer): Promise<Policy> {
-  if (id === 'hdplanner') throw new Error('the HDPlanner graph is not built yet');
   const session = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'] });
-  const inputs = new Inputs();
+  const inputs = new Inputs(id === 'hdplanner');
   // Calls take turns: they share the input arrays.
   let last: Promise<unknown> = Promise.resolve();
   const scores = (g: Graph): Promise<Float32Array> => {

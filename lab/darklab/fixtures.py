@@ -4,7 +4,8 @@ Usage: python -m darklab.fixtures
 One file per robot, site/tests/fixtures/parity-{id}.json. Every maze is from the
 authors' `train` folder, never an evaluation one. 25 races run unchanged and 25
 with edits before decisions 4, 8, 12 and 16. `graphs` holds [nodes, edges] of
-every graph built, the one that ended the race included.
+every graph built, the one that ended the race included; for HDPlanner the
+beacons follow the two numbers.
 
 None of those 50 makes an explorer wait, so `extra` holds a few races with edits
 before every fourth decision that do, and that then move again. No race found
@@ -20,7 +21,7 @@ from darklab.grid import COLS, ROWS, Maze, encode, from_png
 LAB = Path(__file__).resolve().parents[1]
 TRAIN = LAB / "vendor" / "ariadne" / "DungeonMaps" / "train"
 OUT = LAB.parent / "site" / "tests" / "fixtures"
-ROBOTS = ("ariadne", "large")
+ROBOTS = ("ariadne", "large", "hdplanner")
 SEED = 2026
 RACES = 50  # the second half has edits
 EDIT_STEPS = (4, 8, 12, 16)
@@ -29,6 +30,7 @@ EXTRA_STEPS = tuple(range(4, 121, 4))
 EXTRA = {  # (maze, seed of its edits), found by searching for waits
     "ariadne": (("img_679.png", 73), ("img_978.png", 15), ("img_1913.png", 17)),
     "large": (("365.png", 133), ("658.png", 14), ("img_4135.png", 13)),
+    "hdplanner": (("img_373.png", 112), ("658.png", 29), ("img_323.png", 31)),
 }
 
 
@@ -53,18 +55,19 @@ class _Recording(robots.Policy):
 
 def race(policy: robots.Policy, robot_id: str, name: str, maze: Maze, edits: list[dict]) -> dict:
     graphs = []
-    build = robots.build_uniform
+    builder = "build_beacon" if robot_id == "hdplanner" else "build_uniform"
+    build = getattr(robots, builder)
 
     def recorded(*args):
         graph = build(*args)
-        graphs.append([len(graph.nodes), int(graph.adj.sum())])
+        graphs.append([len(graph.nodes), int(graph.adj.sum()), *getattr(graph, "beacons", [])])
         return graph
 
-    robots.build_uniform = recorded
+    setattr(robots, builder, recorded)
     try:
         trace = robots.run_race(robot_id, maze, edits, policy=policy)
     finally:
-        robots.build_uniform = build
+        setattr(robots, builder, build)
     return {"maze": name, "code": encode(maze), "edits": edits, "path": trace.path,
             "graphs": graphs, "end": trace.end, "steps": trace.steps, "refused": trace.refused,
             "stuckAt": trace.stuck_at, "distance": trace.distance, "area": trace.area}
