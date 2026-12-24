@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { COLS, ROWS } from '../engine/grid';
 import { createMist } from '../dungeon/flames';
-import { blankKnown, UNKNOWN, unionKnown, type Known } from '../dungeon/known';
+import { blankAccount, blankKnown, FLOOR, hear, inside, joinKnown, UNKNOWN, WALL, type Known } from '../dungeon/known';
 import { rockPlan } from '../dungeon/rock';
 import { uniforms } from '../dungeon/shade';
 import { LIT_H, LIT_W } from './lights';
@@ -18,6 +18,8 @@ export interface Fog {
   object: THREE.Group;
   /** What one explorer knows; the scene reads nothing else about the maze. */
   setKnown(robot: Slot, known: Uint8Array): void;
+  /** A cell seen to change by hand. Ignored where nothing is known yet. */
+  observe(c: number, r: number, wall: boolean): void;
   /** Whose knowledge is shown. */
   setView(mask: [number, number, number, number]): void;
   /** Lifts the mist, for the end of a race. */
@@ -93,7 +95,9 @@ function eased(size: number, start: number, write: (value: Float32Array) => void
 }
 
 export function createFog(): Fog {
-  const all = [blankKnown(), blankKnown(), blankKnown(), blankKnown()];
+  const all = [blankAccount(), blankAccount(), blankAccount(), blankAccount()];
+  const hand = blankAccount();
+  let now = 0;
   const mask = [1, 1, 1, 1];
   const known = blankKnown();
   let version = 0;
@@ -127,7 +131,7 @@ export function createFog(): Fog {
   let burn: number | undefined;
 
   const join = () => {
-    const next = unionKnown(all, mask);
+    const next = joinKnown(all, mask, hand);
     if (next.every((v, i) => v === known[i])) return;
     known.set(next);
     version++;
@@ -141,7 +145,14 @@ export function createFog(): Fog {
       return version;
     },
     setKnown(robot, next) {
-      all[robot]!.set(next);
+      hear(all[robot]!, next, ++now);
+      join();
+    },
+    observe(c, r, wall) {
+      const i = r * COLS + c;
+      if (!inside(c, r) || known[i] === UNKNOWN) return;
+      hand.known[i] = wall ? WALL : FLOOR;
+      hand.seen[i] = ++now;
       join();
     },
     setView(next) {

@@ -43,8 +43,8 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
   onFrame(cb: (dt: number) => void): void;
-  /** Runs once the camera stands where this frame draws from. */
-  onDraw(cb: () => void): void;
+  /** Runs once the camera stands where this frame draws from; returns how to stop. */
+  onDraw(cb: () => void): () => void;
   /** `ease` pulls the camera there over a second or two instead of cutting. */
   frame(view: View, ease?: boolean): void;
   setTier(tier: Tier): void;
@@ -96,15 +96,19 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     if (snap || !held) held = { position: goal.position.clone(), aim: goal.aim.clone() };
     look();
   };
-  const resize = () => {
+  /** Sizes the drawing to the canvas; true unless the canvas is not shown. */
+  const size = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
-    if (!w || !h) return;
+    if (!w || !h) return false;
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    fit(true);
+    return true;
+  };
+  const resize = () => {
+    if (size()) fit(true);
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -133,7 +137,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     camera,
     renderer,
     onFrame: (cb) => void callbacks.push(cb),
-    onDraw: (cb) => void drawing.push(cb),
+    onDraw: (cb) => {
+      drawing.push(cb);
+      return () => void (drawing.includes(cb) && drawing.splice(drawing.indexOf(cb), 1));
+    },
     frame(next, ease = false) {
       view = next;
       fit(!ease);
@@ -152,7 +159,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           target.dispose();
         }
       bloom.enabled = tier < 3;
-      resize(); // the pixel ratio may have changed
+      size(); // the pixel ratio may have changed; the camera stays on its way
     },
     dispose() {
       renderer.setAnimationLoop(null);

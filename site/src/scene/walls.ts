@@ -25,7 +25,7 @@ export interface Walls {
   readonly built: Known;
   /** Build for this knowledge, over the next calls of `step`. */
   setKnown(known: Known): void;
-  /** One cell becomes wall or floor, known from now on. */
+  /** A known cell becomes wall or floor. An unknown one is left to be discovered. */
   setCell(c: number, r: number, wall: boolean, mode: SetMode): void;
   /** Does one stage of a waiting rebuild; true when it has just finished one. */
   step(): boolean;
@@ -108,7 +108,8 @@ function createWallBlur() {
   };
 }
 
-export function createWalls(assets: Assets): Walls {
+/** `heard` is told of every change made by hand, so the knowledge can remember it. */
+export function createWalls(assets: Assets, heard: (c: number, r: number, wall: boolean) => void = () => {}): Walls {
   const masonry = createMasonry(assets);
   const props = createProps(assets);
   const story = createStory(assets);
@@ -197,6 +198,8 @@ export function createWalls(assets: Assets): Walls {
     },
     setCell(c, r, wall) {
       if (!inside(c, r)) return;
+      heard(c, r, wall);
+      if (wanted[r * COLS + c] === UNKNOWN) return;
       wanted[r * COLS + c] = wall ? WALL : FLOOR;
       if (stage === 0 && wanted[r * COLS + c] !== built[r * COLS + c]) stage = 1;
     },

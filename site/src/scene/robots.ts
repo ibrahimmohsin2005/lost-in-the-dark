@@ -48,28 +48,78 @@ interface Spot {
   x: number;
   z: number;
 }
-const CROWD = 1.6;
-/** Two by two, inside the four free cells an explorer's corner always has. */
-const PLACES = [[-0.68, -0.62], [0.68, -0.62], [-0.68, 0.62], [0.68, 0.62]] as const;
+/** How far apart explorers are drawn when they stand on top of one another. */
+const APART = 1.36;
+/** The most an explorer is drawn away from where it is. */
+const REACH = 1.4;
+/** How fast a crowded pair swings round to its true sides, radians a second. */
+const SWING = 8;
+/** Two by two: which way each pair steps apart when nothing else says. */
+const PLACES = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 
 /** How much each of several explorers standing together holds back its light, 1 when alone. */
 export const share = (at: Spot, others: readonly Spot[]) =>
   1 / (1 + 0.75 * others.reduce((n, o) => n + Math.max(0, 1 - Math.hypot(o.x - at.x, o.z - at.z) / 2.6), 0));
 
-/** Where each explorer is drawn: those sharing a spot step apart, onto floor only. */
-export function spread<T extends Spot>(spots: readonly T[], isFree: (x: number, z: number) => boolean): Spot[] {
-  return spots.map((s, i) => {
-    let near = 0;
-    spots.forEach((o, j) => {
-      if (j !== i) near = Math.max(near, 1 - Math.hypot(o.x - s.x, o.z - s.z) / CROWD);
-    });
-    if (near <= 0) return { x: s.x, z: s.z };
-    const k = Math.min(1, near * 1.6);
-    const [dx, dz] = PLACES[i % 4]!;
-    const x = s.x + dx * k;
-    const z = s.z + dz * k;
-    return isFree(x, z) ? { x, z } : { x: s.x, z: s.z };
+/**
+ * Where each explorer is drawn: those sharing a spot step apart, onto floor only.
+ * `offsets` is where each was drawn last, relative to its spot, and `dt` the time
+ * since. Pairs keep the sides they are on and swing round gradually, so two never
+ * pass through each other as their ways part.
+ */
+export function spread<T extends Spot>(spots: readonly T[], isFree: (x: number, z: number) => boolean, offsets: readonly Spot[] = [], dt = Infinity): Spot[] {
+  const home = Math.exp(-6 * dt);
+  /** The spot itself and the way there from it must be floor. */
+  const allowed = (i: number, x: number, z: number) => Math.hypot(x - spots[i]!.x, z - spots[i]!.z) <= REACH && isFree(x, z) && isFree((x + spots[i]!.x) / 2, (z + spots[i]!.z) / 2);
+  const drawn = spots.map((s, i) => {
+    const x = s.x + (offsets[i]?.x ?? 0) * home;
+    const z = s.z + (offsets[i]?.z ?? 0) * home;
+    return allowed(i, x, z) ? { x, z } : { x: s.x, z: s.z };
   });
+  // Those drawn on one point start two by two, or they would only ever part in a line.
+  const stacked = drawn.map((p, i) => drawn.some((o, j) => j !== i && Math.hypot(o.x - p.x, o.z - p.z) < 0.05));
+  drawn.forEach((p, i) => {
+    const [x, z] = [p.x + (PLACES[i % 4]![0] * APART) / 2, p.z + (PLACES[i % 4]![1] * APART) / 2];
+    if (stacked[i] && allowed(i, x, z)) Object.assign(p, { x, z });
+  });
+  /** Moves one as far as floor allows, sliding along a wall if need be; returns how far. */
+  const push = (i: number, dx: number, dz: number) => {
+    const p = drawn[i]!;
+    for (const [x, z] of [[dx, dz], [dx, 0], [0, dz]] as const)
+      if ((x || z) && allowed(i, p.x + x, p.z + z)) {
+        p.x += x;
+        p.z += z;
+        return Math.hypot(x, z);
+      }
+    return 0;
+  };
+  for (let pass = 0; pass < 12; pass++)
+    for (let i = 0; i < drawn.length; i++)
+      for (let j = i + 1; j < drawn.length; j++) {
+        const a = drawn[i]!;
+        const b = drawn[j]!;
+        const gap = Math.hypot(b.x - a.x, b.z - a.z);
+        if (gap >= APART) continue;
+        let angle = gap > 0.01 ? Math.atan2(b.z - a.z, b.x - a.x) : Math.atan2(PLACES[j % 4]![1] - PLACES[i % 4]![1], PLACES[j % 4]![0] - PLACES[i % 4]![0]);
+        const tx = spots[j]!.x - spots[i]!.x;
+        const tz = spots[j]!.z - spots[i]!.z;
+        if (pass === 0 && Math.hypot(tx, tz) > 0.1) {
+          let turn = Math.atan2(Math.sin(Math.atan2(tz, tx) - angle), Math.cos(Math.atan2(tz, tx) - angle));
+          if (Math.abs(turn) > 3) turn = Math.abs(turn);
+          angle += Math.sign(turn) * Math.min(Math.abs(turn), SWING * dt);
+        } else if (gap >= APART - 0.001) continue;
+        // Where the two should be, about the point between them.
+        const mx = (a.x + b.x) / 2;
+        const mz = (a.z + b.z) / 2;
+        const hx = (Math.cos(angle) * APART) / 2;
+        const hz = (Math.sin(angle) * APART) / 2;
+        const moved = push(i, mx - hx - a.x, mz - hz - a.z);
+        const other = push(j, mx + hx - b.x, mz + hz - b.z);
+        // One against a wall leaves the whole step to the other.
+        if (!moved) push(j, hx + mx - b.x, hz + mz - b.z);
+        if (!other) push(i, mx - hx - a.x, mz - hz - a.z);
+      }
+  return drawn;
 }
 
 export interface RobotView {
@@ -203,9 +253,10 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
   };
 
   const animate = () => {
-    const rest = stuck ? breaking : 0;
-    walk.setEffectiveWeight(walking * (1 - rest));
-    idle.setEffectiveWeight((1 - walking) * (1 - rest));
+    // While ground is covered it walks, stuck or not, so it never slides.
+    const rest = stuck ? breaking * (1 - walking) : 0;
+    walk.setEffectiveWeight(walking);
+    idle.setEffectiveWeight(1 - walking - rest);
     stuck?.setEffectiveWeight(rest);
     walk.time = phase * walk.getClip().duration;
     idle.time = (clock + 0.1) % idle.getClip().duration;

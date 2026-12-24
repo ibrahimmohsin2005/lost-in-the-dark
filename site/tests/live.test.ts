@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { knownFromSeen, look, createSense } from '../src/demo/sense';
 import { layout } from '../src/dungeon/layout';
-import { blankKnown, FLOOR, UNKNOWN, unionKnown, WALL, type Known } from '../src/dungeon/known';
+import { blankAccount, blankKnown, FLOOR, joinKnown, UNKNOWN, WALL, type Known } from '../src/dungeon/known';
 import { createLightMap, type Source } from '../src/dungeon/lightmap';
 import { createSoup } from '../src/dungeon/masonry';
 import { cellRock, COVER, rockPlan, ruins } from '../src/dungeon/rock';
@@ -55,8 +55,9 @@ describe('what is known', () => {
     const b = blankKnown();
     a[5] = FLOOR;
     b[9] = WALL;
-    expect([...unionKnown([a, b], [1, 0]).slice(0, 12)].filter(Boolean)).toEqual([FLOOR]);
-    expect(unionKnown([a, b], [1, 1])[9]).toBe(WALL);
+    const accounts = [a, b].map((known) => ({ known, seen: new Uint32Array(known.length) }));
+    expect([...joinKnown(accounts, [1, 0], blankAccount()).slice(0, 12)].filter(Boolean)).toEqual([FLOOR]);
+    expect(joinKnown(accounts, [1, 1], blankAccount())[9]).toBe(WALL);
   });
 
   it('keeps what an explorer remembers until that place is lit again', () => {

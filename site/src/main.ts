@@ -42,11 +42,14 @@ async function start(stage: Stage) {
   });
   canvas.addEventListener('webglcontextrestored', () => lost.remove());
 
-  const [assets, cast, gallery] = await Promise.all([
+  const loading = Promise.all([
     loadAssets(Math.min(8, stage.renderer.capabilities.getMaxAnisotropy())),
     loadCast(),
     fetch('./data/gallery.json').then((r) => r.json() as Promise<GalleryMaze[]>),
   ]);
+  const loaded = await loading.catch((error: unknown) => void console.error(error));
+  if (!loaded) return void app.replaceChildren(createNotice("The dungeon didn't load. Check the connection and reload."));
+  const [assets, cast, gallery] = loaded;
   const chosen = gallery.find((m) => m.id === (number('maze') ?? 81)) ?? gallery[0]!;
   const maze = decode(chosen.code);
   const dungeon = createDungeon({ stage, assets, cast, host: app });

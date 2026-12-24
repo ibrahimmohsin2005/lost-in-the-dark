@@ -64,8 +64,58 @@ test('the scripted walk reveals ground, adds a wall and takes one away', async (
   // The added wall stands in what the scene built, unless it was taken away again.
   const built = await page.evaluate(([c, r]) => window.dungeon.walls.built[r * 40 + c], added);
   if (`${added}` !== `${removed}`) expect(built).toBe(2);
+  // The removed wall is gone from what stands, whoever else remembers it.
+  const gone = await page.evaluate(
+    ([c, r]) => ({ built: window.dungeon.walls.built[r * 40 + c], faces: window.dungeon.walls.plan.faces.filter((f: any) => f.cell === r * 40 + c).length }),
+    removed,
+  );
+  expect(gone).toEqual({ built: 1, faces: 0 });
   expect((await page.evaluate(() => window.info())).calls).toBeLessThan(150);
   expect(errors).toEqual([]);
+});
+
+test('at 30 frames a second no explorer outruns its own light', async ({ page }) => {
+  // Every other frame of the real page, as a slow machine would give it.
+  await page.addInitScript(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => window.setTimeout(() => frame(cb), 25);
+  });
+  await open(page, 'demo=1&maze=81&tier=0');
+  const out = await page.evaluate(async () => {
+    await new Promise((done) => setTimeout(done, 1000));
+    let frames = 0;
+    let worst = 0;
+    const from = performance.now();
+    while (performance.now() - from < 10_000) {
+      await new Promise((done) => window.requestAnimationFrame(done));
+      frames++;
+      worst = Math.max(worst, window.dungeon.lightLag());
+    }
+    return { worst, fps: (frames * 1000) / (performance.now() - from) };
+  });
+  console.log(`light lag at ${out.fps.toFixed(1)} fps: ${out.worst.toFixed(3)} cells`);
+  expect(out.fps).toBeLessThan(34);
+  expect(out.fps).toBeGreaterThan(22);
+  expect(out.worst).toBeLessThan(0.5);
+});
+
+test('a change of tier leaves the camera on its way', async ({ page }) => {
+  await open(page, 'style=1&maze=81&tier=0');
+  await page.evaluate(HARNESS);
+  const moved = await page.evaluate(async () => {
+    const h = window.harness;
+    const { dungeon } = h.build(h.decode(h.gallery[80].code));
+    await h.frames(2);
+    const at = (x: number) => [-3, 3].flatMap((dx) => [-3, 3].map((z) => h.stage.camera.position.clone().set(x + dx, 0, z)));
+    h.stage.frame({ points: at(-12), elevation: 58, azimuth: 0, fill: 0.9 });
+    h.stage.frame({ points: at(12), elevation: 58, azimuth: 0, fill: 0.9 }, true);
+    const before = h.stage.camera.position.x;
+    h.stage.setTier(1);
+    const after = h.stage.camera.position.x;
+    dungeon.dispose();
+    return after - before;
+  });
+  expect(moved).toBe(0);
 });
 
 test('every explorer burns at its flame node, turns red when stuck, and does not slide', async ({ page }) => {
@@ -203,4 +253,10 @@ test('a disposed dungeon leaves nothing behind', async ({ page }) => {
   });
   expect(memory.last.geometries).toBeLessThanOrEqual(memory.first.geometries);
   expect(memory.last.textures).toBeLessThanOrEqual(memory.first.textures);
+});
+
+test('an asset that will not load is said in words, not a blank page', async ({ page }) => {
+  await page.route('**/characters/knight.glb', (route) => route.abort());
+  await page.goto('/?maze=81');
+  await expect(page.getByRole('heading', { name: "The dungeon didn't load. Check the connection and reload." })).toBeVisible();
 });

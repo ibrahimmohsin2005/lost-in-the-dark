@@ -39,6 +39,8 @@ export interface LightMap {
    * later calls. True once nothing is left to do.
    */
   bake(sources: readonly Source[], budget?: number, tiles?: number): boolean;
+  /** Where a light stood when its share now in use was worked out. */
+  stands(id: string): { x: number; z: number } | undefined;
   dispose(): void;
 }
 
@@ -57,6 +59,8 @@ interface Share {
 
 interface Kept {
   share: Share;
+  /** When the share was last worked out, so the longest waiting goes first. */
+  made: number;
   /** What was last written into the textures. */
   shown: string;
   height: number;
@@ -73,6 +77,7 @@ export function createLightMap(): LightMap {
   const dir = new Float32Array(W * H * 4);
   const one = new Float32Array(W * H);
   const kept = new Map<string, Kept>();
+  let turn = 0;
   /** Squares of the textures that need writing again, oldest first. */
   const dirty = new Set<number>();
   const spoil = (s: Share) => {
@@ -241,7 +246,8 @@ export function createLightMap(): LightMap {
           kept.delete(id);
         }
       // New lights and then the longest waiting go first.
-      const order = [...sources].sort((a, b) => Number(kept.has(a.id)) - Number(kept.has(b.id)));
+      const waiting = (s: Source) => kept.get(s.id)?.made ?? -1;
+      const order = [...sources].sort((a, b) => waiting(a) - waiting(b));
       for (const s of order) {
         const key = `${Math.round(s.x * PER_UNIT)},${Math.round(s.z * PER_UNIT)},${s.radius}`;
         let k = kept.get(s.id);
@@ -251,9 +257,9 @@ export function createLightMap(): LightMap {
             if (k) spoil(k.share);
             const fresh = share(s, key);
             if (k) k.share = fresh;
-            else kept.set(s.id, (k = { share: fresh, shown: '', height: s.height, colour: [0, 0, 0], power: 0 }));
+            else kept.set(s.id, (k = { share: fresh, made: 0, shown: '', height: s.height, colour: [0, 0, 0], power: 0 }));
             k.shown = '';
-            // To the back of the queue for next time.
+            k.made = ++turn;
           } else done = false;
         }
         if (!k) continue;
@@ -267,6 +273,10 @@ export function createLightMap(): LightMap {
       }
       write(sources, tiles);
       return done && dirty.size === 0;
+    },
+    stands(id) {
+      const share = kept.get(id)?.share;
+      return share && { x: share.x / PER_UNIT - MAP_X / 2, z: share.y / PER_UNIT - MAP_Z / 2 };
     },
     dispose() {
       kept.clear();

@@ -1,7 +1,8 @@
 /**
  * The dungeon as a whole: walls, darkness, fire and the four explorers. Feed it
  * what each explorer knows and where each one is; it does the rest. It never sees
- * the maze itself.
+ * the maze itself. For a new race, dispose of it and create another: it remembers
+ * what was known, so it is not cleared and reused.
  */
 import * as THREE from 'three';
 import { COLS, ROWS } from '../engine/grid';
@@ -60,6 +61,8 @@ export interface Dungeon {
   /** Holds the camera on one view instead of following the known; null follows again. */
   hold(view: View | null): void;
   setTier(tier: Tier): void;
+  /** Cells: how far the furthest explorer has got from where its light is. */
+  lightLag(): number;
   /** Milliseconds: the longest single stage of an update since `reset`. */
   readonly longest: Record<string, number>;
   resetTimes(): void;
@@ -70,7 +73,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
   const { stage, assets, cast, host } = options;
   let env = hall(stage.renderer);
   const fog = createFog();
-  const walls = createWalls(assets);
+  const walls = createWalls(assets, (c, r, wall) => fog.observe(c, r, wall));
   const robots = createRobots(IDS, cast, env.texture);
   const flames = createFlames(400);
   const torchLight = createLightMap();
@@ -83,7 +86,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
   const tags = createTags(host, robots);
   const canvas = stage.renderer.domElement;
   // After whatever moved the camera or the explorers this frame.
-  stage.onDraw(() => tags.place(stage.camera, canvas.clientWidth, canvas.clientHeight));
+  const untag = stage.onDraw(() => tags.place(stage.camera, canvas.clientWidth, canvas.clientHeight));
 
   // The environment map is a render target: a lost context empties it.
   const restored = () => {
@@ -127,18 +130,20 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
       }),
     () => timed('camera', () => follow(true)),
   ];
-  let due: (() => void)[] = [];
+  const due: (() => void)[] = [];
+  const waited = { follow: 0, torch: 0 };
 
   const arrange = (dt: number) => {
     const free = (x: number, z: number) => isFloor(walls.built, Math.floor(x + COLS / 2), Math.floor(z + ROWS / 2));
     const drawn = spread(
       robots.map((r) => r.spot),
       free,
+      robots.map((r) => r.offset),
+      dt,
     );
-    const ease = dt === Infinity ? 1 : 1 - Math.exp(-6 * dt);
     robots.forEach((r, i) => {
-      r.offset.x += (drawn[i]!.x - r.spot.x - r.offset.x) * ease;
-      r.offset.z += (drawn[i]!.z - r.spot.z - r.offset.z) * ease;
+      r.offset.x = drawn[i]!.x - r.spot.x;
+      r.offset.z = drawn[i]!.z - r.spot.z;
       r.crowd(share(drawn[i]!, drawn.filter((_, j) => j !== i)));
     });
   };
@@ -188,6 +193,13 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
     fog,
     robots,
     longest,
+    lightLag: () =>
+      Math.max(
+        ...robots.map((r) => {
+          const lit = flameLight.stands(r.id);
+          return lit ? Math.hypot(r.object.position.x - lit.x, r.object.position.z - lit.z) : Infinity;
+        }),
+      ),
     resetTimes() {
       for (const key of Object.keys(longest)) delete longest[key];
     },
@@ -209,17 +221,23 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
       }
       // A frame that rebuilt something does nothing else heavy.
       const heavy = performance.now() - started > 1;
-      if (built) due = [...follows];
-      else if (!heavy) due.shift()?.();
-      const busy = heavy || due.length > 0;
+      // Each follow-up waits its turn, but constant rebuilding cannot hold it off for good.
+      if (built) due.push(...follows.filter((f) => !due.includes(f)));
+      else if (due.length && (!heavy || waited.follow >= 3)) {
+        due.shift()!();
+        waited.follow = 0;
+      } else waited.follow++;
+      const busy = (heavy || due.length > 0) && waited.torch < 6;
+      waited.torch = busy ? waited.torch + 1 : 0;
       arrange(step);
       for (const r of robots) r.update(step);
       timed('fading', () => {
         walls.update(step);
         fog.update(step);
       });
-      // The explorers' own light goes on following them; the wall torches can wait.
-      burn(step, { torches: busy ? 0 : 1, torchTiles: busy ? 0 : 48, flames: heavy ? 0 : 1, flameTiles: heavy ? 0 : 48 });
+      // The explorers' own light follows them every frame, more of it the longer
+      // the frame, so none falls behind on a slow machine. Wall torches can wait.
+      burn(step, { torches: busy ? 0 : 1, torchTiles: busy ? 0 : 48, flames: Math.max(1, Math.round(step * 60)), flameTiles: Infinity });
       sinceFrame += step;
       if (sinceFrame > 0.5) {
         sinceFrame = 0;
@@ -232,7 +250,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
       seen = fog.version;
       walls.setKnown(fog.known);
       walls.settle();
-      due = [];
+      due.length = 0;
       fog.reveal(walls.built);
       fog.settle();
       torchLight.setKnown(walls.built);
@@ -255,6 +273,7 @@ export function createDungeon(options: { stage: Stage; assets: Assets; cast: Cas
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored);
+      untag();
       tags.dispose();
       robots.forEach((r) => r.dispose());
       walls.dispose();

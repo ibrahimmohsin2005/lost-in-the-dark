@@ -27,8 +27,6 @@ export interface Block {
   lean?: number;
   /** Seen from every side, so it keeps its far face. */
   solid?: boolean;
-  /** A second cell that must be known too: an arch needs both its jambs. */
-  needs?: number;
   size: [number, number, number];
   variant: number;
   tint: number;
@@ -270,7 +268,7 @@ export function layout(known: Known, previous?: Layout): Layout {
     const left = r * COLS + c - 1;
     const right = r * COLS + c + width;
     const put = (x: number, y: number, size: Block['size'], cell: number, lean = 0) =>
-      out.blocks.push({ x, y, z, turn: (random() - 0.5) * 0.03, lean, needs: cell === left ? right : left, solid: true, size, variant: 0, tint: 0.45 + random() * 0.55, cell });
+      out.blocks.push({ x, y, z, turn: (random() - 0.5) * 0.03, lean, solid: true, size, variant: 0, tint: 0.45 + random() * 0.55, cell });
     const course = 0.37;
     for (const [x, inward, cell] of [[west, 1, left], [east, -1, right]] as const) {
       for (let k = 0; k < 4; k++) put(x + inward * 0.03, course * (k + 0.5), [0.3 - (k % 2) * 0.03, course - 0.02, 0.4], cell);
