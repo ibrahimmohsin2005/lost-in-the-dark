@@ -11,7 +11,7 @@ sys.path.insert(0, HERE)
 
 import bpy
 from mathutils import Vector as V, Matrix
-from lib import rig, anim, blend, cape, geom, texture
+from lib import rig, anim, blend, cape, geom, texture, paint
 
 FLAT = {'steel': ((150, 154, 162), 1, 0.38), 'brass': ((170, 134, 72), 1, 0.4), 'mail': ((96, 98, 104), 0.9, 0.5),
         'leather': ((62, 40, 26), 0, 0.65), 'cape': ((22, 58, 100), 0, 0.85), 'tabard': ((26, 74, 122), 0, 0.85),
@@ -25,16 +25,21 @@ def main(name, draft):
     started = time.time()
     who = importlib.import_module(name)
     blend.reset()
+    anim.use(getattr(who, 'CLIPS', {}))
     items, flame, flame_bone, base = who.build()
 
+    has_cape = getattr(who, 'cape_shape', None) is not None
+    rest_s = loop = None
+    if has_cape:
+        arm = blend.armature()
+        rest, loop = cape.simulate(arm, who.cape_shape, who.COLLIDERS)
+        rest_s = cape.smoothed(rest)
+        cape.add_bones(rest_s)
+        bpy.data.objects.remove(arm)
     arm = blend.armature()
-    rest, loop = cape.simulate(arm, who.cape_shape, who.COLLIDERS)
-    rest_s = cape.smoothed(rest)
-    cape.add_bones(rest_s)
-    bpy.data.objects.remove(arm)
-    arm = blend.armature()
-    items.append(cape.surface(rest_s))
-    print(f'cloth {time.time() - started:.0f}s', flush=True)
+    if has_cape:
+        items.append(cape.surface(rest_s, **getattr(who, 'CAPE', {})))
+        print(f'cloth {time.time() - started:.0f}s', flush=True)
 
     low, charts = geom.mesh_all(items, high=False)
     texture.pack(charts, SIZE)
@@ -44,9 +49,10 @@ def main(name, draft):
     print('triangles', tris, flush=True)
 
     if draft:
-        order = list(FLAT)
+        flat = {**FLAT, **{n: v[1] for n, v in paint.EXTRA.items()}}
+        order = list(flat)
         for m in order:
-            obj.data.materials.append(blend.flat_material(m, *FLAT[m]))
+            obj.data.materials.append(blend.flat_material(m, *flat[m]))
         keep = [f for f in range(len(low.faces)) if len(set(low.faces[f])) >= 3]
         for poly, f in zip(obj.data.polygons, keep):
             poly.material_index = order.index(low.mats[f])
@@ -67,7 +73,9 @@ def main(name, draft):
         for f in range(n + 1):
             t = (f % n) / n if clip != 'stuck' else f / n
             body = fn(t)
-            if clip == 'walk':
+            if not has_cape:
+                pose = body
+            elif clip == 'walk':
                 grid = cape.smoothed(loop[f], 1)
                 pose = {**body, **cape.pose_from(grid, rest_s, body)}
                 # the cloth solver is calm at walking pace; add the billow that reads from above

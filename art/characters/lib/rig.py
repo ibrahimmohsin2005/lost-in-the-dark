@@ -78,3 +78,54 @@ def leg_ik(pose, side, ankle, pitch):
     pose[foot] = (Quaternion((1, 0, 0), math.radians(pitch) - t1 - t2), V())
     pose[f'toe.{side}'] = (rx(-max(0, pitch) * 0.8), V())
     return t1
+
+
+def _basis(a, b):
+    """Orthonormal frame with x along `a` and y toward `b`."""
+    x = a.normalized()
+    y = (b - x * b.dot(x)).normalized()
+    return Matrix((x, y, x.cross(y))).transposed()
+
+
+GRIP = 0.07   # the fist closes this far past the wrist
+
+
+def arm_ik(pose, side, wrist, pole, axis=None):
+    """Two-bone reach for the wrist, elbow toward `pole`. `axis` is where the rod
+    held in the fist should point (world direction); the knuckles follow the forearm."""
+    up, fore, hand = f'upperarm.{side}', f'forearm.{side}', f'hand.{side}'
+    for n in (up, fore, hand):
+        pose.pop(n, None)
+    base = matrices(pose)[f'shoulder.{side}']
+    sh = base @ head(up)
+    a, b = head(fore) - head(up), head(hand) - head(fore)
+    l1, l2 = a.length, b.length
+    u = V(wrist) - sh
+    d = min(max(u.length, abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
+    u.normalize()
+    p = V(pole)
+    p = (p - u * p.dot(u)).normalized()
+    cos = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
+    elbow = sh + u * (l1 * cos) + p * (l1 * math.sqrt(max(0, 1 - cos * cos)))
+    end = sh + u * d
+    back = V((0, 1, 0))  # at rest the elbow points backwards
+    r1 = _basis(elbow - sh, p) @ _basis(a, back).transposed()
+    r2 = _basis(end - elbow, p) @ _basis(b, back).transposed()
+    rb = base.to_3x3()
+    pose[up] = ((rb.inverted() @ r1).to_quaternion(), V())
+    pose[fore] = ((r1.inverted() @ r2).to_quaternion(), V())
+    if axis is not None:
+        g = V(axis).normalized()
+        r3 = _basis(g, end - elbow) @ _basis(V((0, -1, 0)), V((0, 0, -1))).transposed()
+        pose[hand] = ((r2.inverted() @ r3).to_quaternion(), V())
+
+
+def reach(pose, side, grip, pole, axis):
+    """Like arm_ik, but puts the fist's grip point (not the wrist) at `grip`."""
+    grip = V(grip)
+    rest = head(f'hand.{side}') + V((-0.006 if side == 'L' else 0.006, 0, -GRIP))
+    wrist = grip + V((0, GRIP, 0))
+    for _ in range(4):
+        arm_ik(pose, side, wrist, pole, axis)
+        wrist = wrist + (grip - matrices(pose)[f'hand.{side}'] @ rest)
+    arm_ik(pose, side, wrist, pole, axis)

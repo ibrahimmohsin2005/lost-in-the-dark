@@ -24,9 +24,9 @@ const server = createServer(async (req, res) => {
   }
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-const SIZES = { close: [1100, 1350], turn: [1800, 1000], game: [1280, 720], walk: [2100, 700], stuck: [1600, 800], bust: [1100, 1100] };
+const SIZES = { close: [1100, 1350], turn: [1800, 1000], game: [1280, 720], walk: [2100, 700], stuck: [1600, 800], bust: [1100, 1100], sheet: [2000, 850], all: [1800, 900] };
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 try {
   for (const spec of only.length ? only : ['close', 'turn', 'game', 'walk']) {
     const [shot, extra = ''] = spec.split('?');

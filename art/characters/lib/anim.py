@@ -87,3 +87,10 @@ def stuck(t):
 
 # name -> (function, seconds)
 CLIPS = {'idle': (idle, 2.0), 'walk': (walk, 1.0), 'stuck': (stuck, 4.0)}
+
+
+def use(clips):
+    """An explorer's own clips {name: function} replace the knight's defaults."""
+    for name, fn in clips.items():
+        globals()[name] = fn
+        CLIPS[name] = (fn, CLIPS[name][1])

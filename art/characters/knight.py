@@ -3,47 +3,14 @@ import math
 from mathutils import Vector as V, Quaternion
 from lib import rig, anim
 from lib.geom import Surface, Cord, Frame, loft, dome, row, spline, smooth, superness
+from lib.parts import zblend, axis, around, ring
 
 ACCENT = (0x35, 0xD6, 0xFF)
 TAU = math.tau
 Z = V((0, 0, 1))
 
 
-def zblend(stops):
-    """Weights by height: [(z, bone), ...] rising."""
-    def f(p):
-        if p.z <= stops[0][0]:
-            return {stops[0][1]: 1.0}
-        for (z0, a), (z1, b) in zip(stops, stops[1:]):
-            if p.z <= z1:
-                t = smooth(z0, z1, p.z)
-                return {a: 1.0} if a == b else {a: 1 - t, b: t}
-        return {stops[-1][1]: 1.0}
-    return f
-
-
 TORSO_W = zblend([(1.02, 'hips'), (1.14, 'spine'), (1.20, 'spine'), (1.30, 'chest'), (1.54, 'chest'), (1.62, 'neck')])
-
-
-def axis(z0, z1, y=0.0, x=0.0):
-    return Frame((x, y, z0), (x, y, z1))
-
-
-def around(fr):
-    return lambda p: fr.nearest(p)
-
-
-def ring(keys, z0, z1, *, y=0.0, grow=0.0, flare=0.0):
-    """Vertical loft whose radii come from a height-keyed spline (w, front, back)."""
-    f = spline(keys)
-    fr = axis(z0, z1, y)
-
-    def profile(t):
-        z = z0 + (z1 - z0) * t
-        w, bf, bb = f(z)
-        g = grow + flare * (1 - t) ** 2
-        return w + g, bf + g, bb + g, 0.0
-    return fr, profile
 
 
 TORSO = [(0.95, (0.160, 0.118, 0.116)), (1.08, (0.156, 0.116, 0.108)), (1.18, (0.160, 0.132, 0.110)),

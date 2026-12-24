@@ -1,11 +1,22 @@
 """Surface painting in numpy: colour, roughness, metal and relief per material,
 then wear on edges, grime in cavities, mud near the floor."""
+from types import SimpleNamespace
 import numpy as np
 
 NAMES = ['steel', 'brass', 'mail', 'leather', 'cape', 'tabard', 'plume', 'wood', 'iron', 'wrap', 'void', 'shield', 'rivet']
 IDS = {n: i for i, n in enumerate(NAMES)}
 ACCENT = np.array([53, 214, 255], np.float32) / 255
 NAVY = np.array([20, 52, 92], np.float32) / 255
+
+
+EXTRA = {}  # an explorer's own materials: name -> (paint function, draft flat colour)
+
+
+def register(name, fn, flat):
+    if name not in IDS:
+        IDS[name] = len(NAMES)
+        NAMES.append(name)
+    EXTRA[name] = (fn, flat)
 
 
 def rgb(r, g, b):
@@ -94,7 +105,11 @@ def paint(g, ao, baked_normal):
         me = np.zeros(n, np.float32)
         h = np.zeros(n, np.float32)
 
-        if name in ('steel', 'rivet', 'brass', 'iron'):
+        if name in EXTRA:
+            ctx = SimpleNamespace(p=p, m=m, loc=loc, wear=wear, cav=cav, big=big, mid=mid, fine=fine, n=n,
+                                  wh=g['wh'][mask])
+            col, r, me, h = EXTRA[name][0](ctx)
+        elif name in ('steel', 'rivet', 'brass', 'iron'):
             clean, dark, bright, r0 = {
                 'steel': (rgb(176, 178, 182), rgb(128, 124, 120), rgb(228, 230, 234), 0.33),
                 'rivet': (rgb(160, 160, 162), rgb(80, 76, 72), rgb(225, 224, 222), 0.32),
