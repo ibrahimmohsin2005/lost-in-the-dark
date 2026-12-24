@@ -186,6 +186,143 @@ test('a finger can carve', async ({ browser }) => {
   await context.close();
 });
 
+test('a second finger does not end the first one\u2019s stroke', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto('/');
+  await button(page, 'Draw your own').tap();
+  await boardUp(page);
+  const cdp = await context.newCDPSession(page);
+  type Point = { x: number; y: number; id: number };
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Point[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const finger = async (id: number, c: number, r: number) => ({ ...(await at(page, c, r)), id });
+  const first = await finger(1, 5, 10);
+  await touch('touchStart', first);
+  // Chrome adds and lifts just the finger named.
+  const other = await finger(2, 30, 22);
+  await touch('touchStart', other);
+  await touch('touchEnd', other);
+  await touch('touchMove', await finger(1, 12, 10));
+  await touch('touchMove', await finger(1, 20, 10));
+  await touch('touchEnd');
+  for (const c of [5, 9, 16, 19]) expect(await free(page, c, 10)).toBe(1);
+  expect(await free(page, 30, 22)).toBe(0);
+  // All of it was one stroke.
+  await button(page, 'Undo').click();
+  expect(await page.evaluate(() => window.editor.draft.cells.some((v: number) => v))).toBe(false);
+  await context.close();
+});
+
+test('the other mouse button neither starts nor ends a stroke', async ({ page }) => {
+  await draw(page);
+  const a = await at(page, 5, 10);
+  const b = await at(page, 20, 10);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.move(b.x, b.y, { steps: 3 });
+  await page.mouse.up();
+  for (const c of [5, 9, 16, 19]) expect(await free(page, c, 10)).toBe(1);
+  // Letting go of the left button ends the stroke, even with the right one still held.
+  const d = await at(page, 5, 20);
+  const e = await at(page, 20, 20);
+  await page.mouse.move(d.x, d.y);
+  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up();
+  await page.mouse.move(e.x, e.y, { steps: 3 });
+  await page.mouse.up({ button: 'right' });
+  expect(await free(page, 5, 20)).toBe(1);
+  expect(await free(page, 16, 20)).toBe(0);
+});
+
+/**
+ * Reads the canvas right after each frame is drawn, so a change can be timed in frames.
+ * `window.probe(x, y)` is the mean colour round a point of the page as last drawn.
+ */
+const probing = () => {
+  const frame = window.requestAnimationFrame.bind(window);
+  const waiting: (() => void)[] = [];
+  window.requestAnimationFrame = (cb) =>
+    frame((t) => {
+      cb(t);
+      for (const look of waiting.splice(0)) look();
+    });
+  /** The colours round each point, after `skip` more frames. */
+  window.drawn = (points: { x: number; y: number }[], skip = 1) =>
+    new Promise((done) => {
+      let left = skip;
+      const look = () => {
+        if (--left > 0) return void waiting.push(look);
+        const canvas = document.querySelector<HTMLCanvasElement>('#app > canvas')!;
+        const gl = canvas.getContext('webgl2')!;
+        const box = canvas.getBoundingClientRect();
+        const scale = canvas.width / box.width;
+        done(
+          points.map(({ x, y }) => {
+            const data = new Uint8Array(21 * 21 * 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.readPixels(Math.round((x - box.left) * scale) - 10, canvas.height - Math.round((y - box.top) * scale) - 10, 21, 21, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            const sum = [0, 0, 0];
+            data.forEach((v, i) => i % 4 < 3 && (sum[i % 4]! += v / 441));
+            return sum;
+          }),
+        );
+      };
+      waiting.push(look);
+    });
+};
+const apart = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+
+test('carving and filling show within two frames of the pointer, and stay', async ({ page }) => {
+  const errors = watch(page);
+  await page.addInitScript(probing);
+  await draw(page);
+  // A corridor with the start, ending just above the blocks to come, so none is walled off.
+  await drag(page, [11, 5], [11, 14]);
+  await page.waitForTimeout(2000);
+  // Block centres: where the press lands, where the drag ends, and floor midway that the cursor never covers.
+  const press = await at(page, 11, 16);
+  const far = await at(page, 27, 16);
+  const between = await at(page, 19, 16);
+  const see = async (spot: { x: number; y: number }) => ((await page.evaluate((p) => window.drawn([p]), spot)) as number[][])[0]!;
+  /** Acts, then returns how a spot looked two frames after the page heard of it. */
+  const soon = async (spot: { x: number; y: number }, event: 'pointerdown' | 'pointermove', act: () => Promise<void>) => {
+    await page.evaluate(([p, e]) => {
+      window.seen = new Promise((done) => addEventListener(e, () => void window.drawn([p], 2).then(done), { once: true, capture: true }));
+    }, [spot, event] as const);
+    await act();
+    return ((await page.evaluate(() => window.seen)) as number[][])[0]!;
+  };
+
+  const rock = [await see(press), await see(between)];
+  await page.mouse.move(press.x, press.y);
+  const hovered = await see(press);
+  const down = await soon(press, 'pointerdown', () => page.mouse.down());
+  const moved = await soon(between, 'pointermove', () => page.mouse.move(far.x, far.y));
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(2500);
+  const floor = [await see(press), await see(between)];
+  expect(apart(rock[0]!, floor[0]!), 'finished floor differs from rock').toBeGreaterThan(15);
+  expect(apart(rock[1]!, floor[1]!), 'finished floor differs from rock').toBeGreaterThan(15);
+  expect(apart(hovered, down), 'pressed, two frames on').toBeGreaterThan(15);
+  expect(apart(rock[1]!, moved), 'dragged over, two frames on').toBeGreaterThan(15);
+
+  // Filling is as quick.
+  await page.keyboard.press('f');
+  await page.mouse.move(between.x, between.y);
+  const over = await see(between);
+  const filled = await soon(between, 'pointerdown', () => page.mouse.down());
+  await page.mouse.up();
+  expect(apart(over, filled), 'filled, two frames on').toBeGreaterThan(20);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(2500);
+  expect(apart(rock[1]!, await see(between)), 'rock again once built').toBeLessThan(25);
+  expect(errors).toEqual([]);
+});
+
 test('a saved maze is listed under My mazes and can be deleted', async ({ page }) => {
   await edit(page, 12);
   await drag(page, [3, 3], [9, 3]);
@@ -204,6 +341,35 @@ test('a saved maze is listed under My mazes and can be deleted', async ({ page }
   await cards(page).getByRole('button', { name: 'Sure?' }).click();
   await expect(cards(page)).toHaveCount(0);
   await expect(page.getByText('No saved mazes yet.')).toBeVisible();
+});
+
+test('saved mazes that cannot be read are said so, and not called none', async ({ page }) => {
+  const errors = watch(page);
+  await page.addInitScript(() => localStorage.setItem('lost-in-the-dark.mazes', '{damaged'));
+  await page.goto('/');
+  await button(page, 'My mazes').click();
+  await expect(page.getByRole('alert')).toContainText('could not be read');
+  await expect(page.getByText('No saved mazes yet.')).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('lost-in-the-dark.mazes'))).toBe('{damaged');
+  await button(page, 'All').click();
+  await expect(page.getByRole('alert')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('a maze that cannot be deleted says so', async ({ page }) => {
+  await edit(page, 12);
+  await button(page, 'Save').click();
+  await button(page, '\u25c0 All maps').click();
+  await button(page, 'My mazes').click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await cards(page).getByRole('button', { name: 'Delete' }).click();
+  await cards(page).getByRole('button', { name: 'Sure?' }).click();
+  await expect(page.getByRole('alert')).toContainText('could not be deleted');
+  await expect(cards(page)).toHaveCount(1);
 });
 
 test('a browser with no room to save says so', async ({ page }) => {
@@ -278,5 +444,35 @@ test('going between the screens leaves nothing behind in the scene', async ({ pa
   expect(third.textures).toBeLessThanOrEqual(first.textures);
   await expect(page.locator('#app > canvas')).toHaveCount(1);
   await expect(page.locator('.board-labels')).toHaveCount(1);
+
+  // The same draft goes to the race and back, so a listener left behind would act on it twice.
+  const listeners = async () => {
+    const cdp = await page.context().newCDPSession(page);
+    const counts: string[] = [];
+    for (const target of ['window', "document.querySelector('#app > canvas')"]) {
+      const { result } = await cdp.send('Runtime.evaluate', { expression: target });
+      const found = await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId! });
+      counts.push(...found.listeners.map((l) => `${target} ${l.type}`));
+    }
+    await cdp.detach();
+    return counts.sort();
+  };
+  const fresh = await listeners();
+  for (let i = 0; i < 3; i++) {
+    await button(page, 'Race!').click();
+    await button(page, '\u25c0 Back to the board').click();
+    await boardUp(page);
+  }
+  expect(await listeners()).toEqual(fresh);
+  const original = await code(page);
+  await drag(page, [3, 3], [9, 3]);
+  const one = await code(page);
+  await drag(page, [3, 6], [9, 6]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await code(page)).toBe(one);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await code(page)).toBe(original);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  expect(await code(page)).toBe(one);
   expect(errors).toEqual([]);
 });

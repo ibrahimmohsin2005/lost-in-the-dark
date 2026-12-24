@@ -39,6 +39,7 @@ export function createGallery(options: GalleryOptions) {
 
   const notice = el('div', { class: 'broken', role: 'alert', hidden: '' });
   const grid = el('ul', { class: 'maps' });
+  const trouble = el('p', { class: 'broken', role: 'alert', hidden: '' });
   const empty = el('p', { class: 'empty', hidden: '' }, 'No saved mazes yet. Draw one, then press Save.');
   const tabs = FILTERS.map((name) => button(name, 'tab', () => choose(name)));
   const key = el('canvas', { width: '40', height: '40', class: 'key' });
@@ -55,6 +56,7 @@ export function createGallery(options: GalleryOptions) {
     ),
     notice,
     el('nav', { class: 'filters', 'aria-label': 'Which mazes' }, ...tabs, el('span', { class: 'legend' }, key, 'Explorers start here')),
+    trouble,
     empty,
     grid,
   );
@@ -94,8 +96,10 @@ export function createGallery(options: GalleryOptions) {
       const remove = button('Delete', 'btn small', () => {
         // Twice to delete, so a stray tap costs nothing.
         if (remove.dataset.sure) {
-          store.remove(choice.code);
-          choose('My mazes');
+          const out = store.remove(choice.code);
+          if (out.ok) return choose('My mazes');
+          trouble.textContent = out.message;
+          trouble.hidden = false;
         } else {
           remove.dataset.sure = 'yes';
           remove.textContent = 'Sure?';
@@ -120,7 +124,10 @@ export function createGallery(options: GalleryOptions) {
     watcher.disconnect();
     pending.clear();
     grid.replaceChildren(...shown());
-    empty.hidden = grid.childElementCount > 0;
+    const problem = name === 'My mazes' ? store.problem() : null;
+    trouble.hidden = !problem;
+    trouble.textContent = problem;
+    empty.hidden = name !== 'My mazes' || grid.childElementCount > 0 || !!problem;
     scroller.scrollTop = 0;
   }
 

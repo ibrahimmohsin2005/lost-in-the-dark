@@ -45,8 +45,9 @@ function tool(id: string, label: string, key: string | undefined, onClick: () =>
 export function createEditor(options: EditorOptions) {
   const { host, canvas, board, draft, gallery, store } = options;
   let brush: Brush = 'carve';
-  /** The last brush position of the stroke under way. */
+  /** The last brush position of the stroke under way, and the pointer making it. */
   let dragging: Cell | null = null;
+  let pointer: number | null = null;
   let message = '';
 
   const tools = {
@@ -183,12 +184,14 @@ export function createEditor(options: EditorOptions) {
   }
 
   const down = (e: PointerEvent) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (dragging || e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     if (brush === 'start') return placeStart(e);
     const at = under(e);
     if (!at) return;
     canvas.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
+    board.hold(true);
     const first = !draft.cells.some((v) => v);
     draft.begin();
     draft[brush](at.c, at.r);
@@ -198,8 +201,18 @@ export function createEditor(options: EditorOptions) {
     board.setCursor(at, brush);
     refresh();
   };
+  const finish = () => {
+    if (!dragging) return;
+    dragging = null;
+    pointer = null;
+    draft.end();
+    board.hold(false);
+    refresh();
+  };
   const move = (e: PointerEvent) => {
-    if (!e.isPrimary) return;
+    if (dragging ? e.pointerId !== pointer : !e.isPrimary) return;
+    // The left button, or the finger, has gone without saying so.
+    if (dragging && !(e.buttons & 1)) finish();
     const at = under(e);
     if (brush === 'start') {
       const p = board.pick(e.clientX, e.clientY);
@@ -213,12 +226,17 @@ export function createEditor(options: EditorOptions) {
     refresh();
   };
   const up = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse') board.setCursor(null, brush);
-    if (!dragging) return;
-    dragging = null;
-    draft.end();
-    refresh();
+    if (e.pointerType !== 'mouse' && e.isPrimary) board.setCursor(null, brush);
+    if (e.pointerId === pointer) finish();
   };
+  const lost = (e: PointerEvent) => {
+    if (e.pointerId !== pointer) return;
+    // Chrome also lets go when another mouse button is released: take it back.
+    if (e.buttons & 1) canvas.setPointerCapture(e.pointerId);
+    else finish();
+  };
+  // A right click or a long press would open a menu and take the stroke away with it.
+  const menu = (e: Event) => e.preventDefault();
   const leave = () => !dragging && board.setCursor(null, brush);
   const key = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return;
@@ -234,6 +252,8 @@ export function createEditor(options: EditorOptions) {
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('lostpointercapture', lost);
+  canvas.addEventListener('contextmenu', menu);
   canvas.addEventListener('pointerleave', leave);
   addEventListener('keydown', key);
 
@@ -247,6 +267,8 @@ export function createEditor(options: EditorOptions) {
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointercancel', up);
+      canvas.removeEventListener('lostpointercapture', lost);
+      canvas.removeEventListener('contextmenu', menu);
       canvas.removeEventListener('pointerleave', leave);
       removeEventListener('keydown', key);
       element.remove();

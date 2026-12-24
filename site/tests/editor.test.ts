@@ -55,9 +55,16 @@ describe('carving and filling', () => {
   it('leaves no gaps in a fast stroke, and keeps a diagonal two wide', () => {
     const d = MazeDraft.blank();
     d.line('carve', { c: 3, r: 3 }, { c: 30, r: 20 });
-    d.setStart(3, 3);
-    expect(free(d, 30, 20)).toBe(true);
-    expect(d.validate().filter((i) => i.kind === 'unreachable')).toEqual([]);
+    // Two wide the whole way: a 2 x 2 block can be slid from one end to the other,
+    // one square at a time, without touching rock.
+    const fits = (c: number, r: number) => free(d, c, r) && free(d, c + 1, r) && free(d, c, r + 1) && free(d, c + 1, r + 1);
+    const reached = new Set(['3,3']);
+    for (const at of reached) {
+      const [c, r] = at.split(',').map(Number) as [number, number];
+      for (const [x, y] of [[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]] as const) if (fits(x, y)) reached.add(`${x},${y}`);
+    }
+    expect(fits(3, 3)).toBe(true);
+    expect(reached.has('30,20')).toBe(true);
   });
 
   it('fills over the start by taking the start away', () => {
@@ -247,6 +254,90 @@ describe('saved mazes and links', () => {
     for (const junk of ['{', '"x"', '[1,null,{"code":"garbage"}]']) {
       box.setItem('lost-in-the-dark.mazes', junk);
       expect(store.list()).toEqual([]);
+    }
+  });
+
+  const KEY = 'lost-in-the-dark.mazes';
+  const boxed = () => {
+    const data = new Map<string, string>();
+    const box = { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    return { box, store: createStore(() => box) };
+  };
+  const backups = (data: Map<string, string>) => [...data].filter(([k]) => k !== KEY).map(([, v]) => v);
+
+  it('tells an empty store from one it cannot read', () => {
+    const { box, store } = boxed();
+    expect(store.problem()).toBeNull();
+    box.data.set(KEY, '[]');
+    expect(store.problem()).toBeNull();
+    for (const junk of ['{', '"x"', '{"a":1}', '']) {
+      box.data.set(KEY, junk);
+      expect(store.problem(), junk).toMatch(/could not be read/i);
+    }
+    box.data.set(KEY, JSON.stringify([{ code: easy12.code }, { code: 'from a newer version' }]));
+    expect(store.problem()).toMatch(/could not be read/i);
+    expect(store.list()).toEqual([{ code: easy12.code }]);
+  });
+
+  it('keeps a copy of what it cannot read before writing over it', () => {
+    const { box, store } = boxed();
+    box.data.set(KEY, '{damaged');
+    const out = store.save({ code: easy12.code });
+    expect(out.ok).toBe(true);
+    expect(out.message).toMatch(/copy/i);
+    expect(backups(box.data)).toEqual(['{damaged']);
+    expect(store.list()).toEqual([{ code: easy12.code }]);
+    // A later damage does not replace the first copy.
+    box.data.set(KEY, '{worse');
+    store.save({ code: easy12.code });
+    expect(backups(box.data).sort()).toEqual(['{damaged', '{worse']);
+  });
+
+  it('does not write over what it cannot read when no copy can be kept', () => {
+    const data = new Map([[KEY, '{damaged']]);
+    const store = createStore(() => ({
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k !== KEY) throw new DOMException('full', 'QuotaExceededError');
+        data.set(k, v);
+      },
+    }));
+    expect(store.save({ code: easy12.code }).ok).toBe(false);
+    expect(data.get(KEY)).toBe('{damaged');
+  });
+
+  it('keeps entries it does not recognise when saving and deleting', () => {
+    const { box, store } = boxed();
+    const strange = { code: '2.something-newer', name: 'x' };
+    const raw = JSON.stringify([strange, { code: easy12.code }]);
+    box.data.set(KEY, raw);
+    const other = room().code();
+    expect(store.save({ code: other }).ok).toBe(true);
+    expect(backups(box.data)).toEqual([raw]);
+    expect(JSON.parse(box.data.get(KEY)!)).toEqual([strange, { code: easy12.code }, { code: other }]);
+    expect(store.remove(easy12.code).ok).toBe(true);
+    expect(JSON.parse(box.data.get(KEY)!)).toEqual([strange, { code: other }]);
+  });
+
+  it('says when a delete could not be written', () => {
+    const data = new Map([[KEY, JSON.stringify([{ code: easy12.code }])]]);
+    const store = createStore(() => ({
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      },
+    }));
+    const out = store.remove(easy12.code);
+    expect(out.ok).toBe(false);
+    expect(out.message).toMatch(/could not be deleted/i);
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it('ignores a source that is not a maze number', () => {
+    const { box, store } = boxed();
+    for (const source of ['12', -1, 1.5, 0, null, {}]) {
+      box.data.set(KEY, JSON.stringify([{ code: easy12.code, source }]));
+      expect(store.list(), JSON.stringify(source)).toEqual([{ code: easy12.code }]);
     }
   });
 

@@ -90,7 +90,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
         back: () => toGallery(),
         race: (maze) => toRace(maze, () => toEditor(draft)),
       });
-      Object.assign(window, { editor: { draft, screenOf: board.screenOf } });
+      if (import.meta.env.DEV) Object.assign(window, { editor: { draft, screenOf: board.screenOf } });
       return {
         draft,
         update: board.update,
@@ -129,7 +129,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
   };
   addEventListener('hashchange', follow);
   // For the browser tests: what the scene holds.
-  Object.assign(window, { info: () => ({ ...stage.renderer.info.memory, objects: stage.scene.children.length }) });
+  if (import.meta.env.DEV) Object.assign(window, { info: () => ({ ...stage.renderer.info.memory, objects: stage.scene.children.length }) });
 
   quality.onChange((tier) => screen?.setTier(tier));
   let frames = 0;
@@ -137,7 +137,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
     if (!screen) return;
     quality.sample(dt);
     screen.update(dt);
-    if (++frames === 20) Object.assign(window, { done: true });
+    if (import.meta.env.DEV && ++frames === 20) Object.assign(window, { done: true });
   });
   follow();
 }

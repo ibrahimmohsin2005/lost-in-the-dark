@@ -14,6 +14,12 @@ import type { Stage, View } from '../scene/stage';
 import type { Cell } from './draft';
 import { el } from './dom';
 
+/** Seconds without drawing before the stone is rebuilt. */
+const SETTLE_S = 0.2;
+/** How long the sketch of a change stays once the stone is there, and how long it takes to go. */
+const LINGER_S = 0.25;
+const GO_S = 0.2;
+
 /** The height the pointer is read at, between the floor and the wall tops. */
 const POINT_Y = 0.6;
 
@@ -42,6 +48,8 @@ export function createBoard(options: { stage: Stage; assets: Assets; cast: Cast;
   dungeon.fog.setKnown(0, boardKnown(shown));
   dungeon.hold(topView());
   dungeon.settle();
+  /** The cells as drawn. The stone (`shown`) catches up when the drawing pauses. */
+  const drawn = shown.slice();
 
   const overlay = new THREE.Group();
   // More light than a race has, so uncut rock reads as stone on a projector.
@@ -103,6 +111,48 @@ export function createBoard(options: { stage: Stage; assets: Assets; cast: Cast;
   edges.frustumCulled = false;
   overlay.add(edges);
 
+  // A change is sketched in flat floor or rock at once, and the stone follows.
+  const changed = new Set<number>();
+  const sketch = (map: THREE.Texture, colour: THREE.Color) => {
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['uv', 2]] as const)
+      geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(COLS * ROWS * 6 * size), size).setUsage(THREE.DynamicDrawUsage));
+    geometry.setDrawRange(0, 0);
+    const material = new THREE.MeshBasicMaterial({ map, color: colour, transparent: true, depthTest: false, depthWrite: false });
+    const m = new THREE.Mesh(geometry, material);
+    m.renderOrder = 6;
+    m.frustumCulled = false;
+    overlay.add(m);
+    return m;
+  };
+  const sketches = [
+    sketch(options.assets.maps.rubble.diff, new THREE.Color(0.34, 0.31, 0.28)),
+    sketch(options.assets.maps.floor.diff, new THREE.Color(2.1, 1.25, 0.7)),
+  ];
+  const redraw = () => {
+    const count = [0, 0];
+    for (const i of changed) {
+      const which = drawn[i]!;
+      const geometry = sketches[which]!.geometry;
+      const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+      const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
+      const c = i % COLS;
+      const r = Math.floor(i / COLS);
+      for (const [dx, dz] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]] as const) {
+        const n = count[which]!++;
+        position.setXYZ(n, c + dx - COLS / 2, POINT_Y, r + dz - ROWS / 2);
+        uv.setXY(n, (c + dx) / 4, (r + dz) / 4);
+      }
+    }
+    sketches.forEach((m, which) => {
+      m.geometry.setDrawRange(0, count[which]!);
+      for (const a of Object.values(m.geometry.attributes)) a.needsUpdate = true;
+    });
+  };
+  let held = false;
+  let idle = 0;
+  let built = 0;
+
   const layer = el('div', { class: 'board-labels' });
   const startLabel = el('div', { class: 'pin start' }, 'Start');
   const cutLabel = el('div', { class: 'pin cut' }, 'No way in');
@@ -135,13 +185,23 @@ export function createBoard(options: { stage: Stage; assets: Assets; cast: Cast;
   let time = 0;
 
   return {
-    /** Brings the stone into line with these cells. */
+    /** Shows these cells: sketched at once, built in stone once the drawing pauses. */
     show(cells: Readonly<Uint8Array>) {
+      let any = false;
       cells.forEach((free, i) => {
-        if (free === shown[i]) return;
-        shown[i] = free;
-        dungeon.walls.setCell(i % COLS, Math.floor(i / COLS), !free, 'instant');
+        if (free === drawn[i]) return;
+        drawn[i] = free;
+        changed.add(i);
+        any = true;
       });
+      if (!any) return;
+      idle = built = 0;
+      for (const m of sketches) m.material.opacity = 1;
+      redraw();
+    },
+    /** While a stroke is under way the stone waits for it. */
+    hold(on: boolean) {
+      held = on;
     },
     setStart(start: Readonly<Cell> | null) {
       mark.visible = !!start;
@@ -190,7 +250,26 @@ export function createBoard(options: { stage: Stage; assets: Assets; cast: Cast;
     update(dt: number) {
       time += dt;
       glow.opacity = 0.38 + 0.3 * Math.sin(time * 4);
+      idle += dt;
+      if (!held && idle >= SETTLE_S && drawn.some((v, i) => v !== shown[i])) {
+        shown.set(drawn);
+        // All in one report: cell by cell would join the knowledge hundreds of times.
+        dungeon.fog.setKnown(0, boardKnown(shown));
+      }
       dungeon.update(dt);
+      // On the board nothing dissolves or eases in: it is there, or it is not yet.
+      dungeon.walls.update(1);
+      dungeon.fog.settle();
+      if (!changed.size) return;
+      const standing = dungeon.walls.built;
+      if (!drawn.every((free, i) => standing[i] === (free ? FLOOR : WALL))) return;
+      built += dt;
+      const opacity = Math.min(1, Math.max(0, 1 - (built - LINGER_S) / GO_S));
+      for (const m of sketches) m.material.opacity = opacity;
+      if (opacity > 0) return;
+      changed.clear();
+      redraw();
+      for (const m of sketches) m.material.opacity = 1;
     },
     setTier: (tier: Tier) => dungeon.setTier(tier),
     dispose() {
