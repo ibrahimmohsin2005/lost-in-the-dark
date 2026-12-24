@@ -18,9 +18,10 @@ Bump (Belief.bump), after a refused move: walk the line from the robot to the
 target and write the first pixel that is wall in the real maze into the belief
 as wall. Nothing else changes, and nothing happens if the walk meets no wall.
 
-Ray cast (Belief.sense): 720 rays. Ray i ends at
-    (x + round(80 cos(i pi / 360)), y + round(80 sin(i pi / 360)))
-(no value is within 0.004 of a rounding tie). Walk the line with walls = 0; for
+Ray cast (Belief.sense): 720 rays of length R, 80 px (100 in one evaluation of
+HDPlanner). Ray i ends at
+    (x + round(R cos(i pi / 360)), y + round(R sin(i pi / 360)))
+(for both R, no value is within 0.003 of a rounding tie). Walk the line with walls = 0; for
 each pixel, in this order:
     1. outside the map: stop
     2. if it is wall: walls += 1, and stop if walls == 10
@@ -29,10 +30,16 @@ each pixel, in this order:
     5. copy the real pixel into the belief
 So the end pixel is never revealed, and a ray sees at most 9 wall pixels.
 
+Scale 2 (HDPlanner's sensor, as its authors built it): the same ray cast runs on
+the half-size real map (320 x 240; a half pixel is wall if any of its four
+pixels is wall) from (x // 2, y // 2) with length R // 2, and each half pixel it
+copies is written to all four belief pixels. So it sees 9 half pixels into walls.
+
 Derived from sensor.py and env.py of ARiADNE, Copyright (c) 2023 MARMot Lab @
 NUS-ME, MIT licence (see LICENSE-MARMot.txt).
 """
 import math
+from functools import cache
 
 import numpy as np
 from scipy import ndimage
@@ -97,13 +104,29 @@ def segments_clear(free: np.ndarray, starts: np.ndarray, ends: np.ndarray) -> np
     return free[xy[..., 1], xy[..., 0]].all(axis=1)
 
 
-_angles = [i * math.pi / (RAYS / 2) for i in range(RAYS)]
-_ray_ends = np.array(
-    [(round(SENSOR_RANGE * math.cos(a)), round(SENSOR_RANGE * math.sin(a))) for a in _angles],
-    dtype=np.int64,
-)
-_ray_walks, _ray_lengths = _walks(_ray_ends)
-_before_end = np.arange(_ray_walks.shape[1])[None, :] < _ray_lengths[:, None] - 1
+@cache
+def _rays(reach: int) -> tuple[np.ndarray, np.ndarray]:
+    """Offsets [RAYS, L, 2] of the rays and the mask of the pixels before each end."""
+    angles = [i * math.pi / (RAYS / 2) for i in range(RAYS)]
+    walks = [line_offsets(round(reach * math.cos(a)), round(reach * math.sin(a))) for a in angles]
+    longest = max(len(walk) for walk in walks)
+    offsets = np.stack([np.pad(walk, ((0, longest - len(walk)), (0, 0)), "edge") for walk in walks])
+    lengths = np.array([len(walk) for walk in walks])
+    return offsets, np.arange(longest)[None, :] < lengths[:, None] - 1
+
+
+def frontier_points(free: np.ndarray, unknown: np.ndarray) -> np.ndarray:
+    """The frontier pixels [n, 2] of a map as (x, y), ordered by x then y.
+
+    A frontier is free with 2 to 7 unknown among its 8 neighbours (outside the
+    map does not count).
+    """
+    pad = np.pad(unknown.astype(np.int64), 1)
+    near = sum(
+        pad[1 + dy:pad.shape[0] - 1 + dy, 1 + dx:pad.shape[1] - 1 + dx]
+        for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy
+    )
+    return np.argwhere((free & (near > 1) & (near < 8)).T)
 
 
 class World:
@@ -149,20 +172,32 @@ class World:
 class Belief:
     """What one robot has seen so far."""
 
-    def __init__(self) -> None:
+    def __init__(self, sensor_px: int = SENSOR_RANGE, scale: int = 1) -> None:
+        self.sensor_px, self.scale = sensor_px, scale
         self.grid = np.full((HEIGHT, WIDTH), UNKNOWN_PX, dtype=np.uint8)
 
     def sense(self, world: World, pos: tuple[int, int]) -> bool:
         """Look around from `pos`. True if an already known pixel changed."""
-        xs = _ray_walks[..., 0] + pos[0]
-        ys = _ray_walks[..., 1] + pos[1]
-        inside = (xs >= 0) & (xs < WIDTH) & (ys >= 0) & (ys < HEIGHT)
-        real = world.pixels[ys.clip(0, HEIGHT - 1), xs.clip(0, WIDTH - 1)]
+        scale = self.scale
+        pixels = world.pixels
+        if scale > 1:  # WALL_PX < FREE_PX, so the minimum is "wall if any"
+            pixels = pixels.reshape(HEIGHT // scale, scale, WIDTH // scale, scale).min(axis=(1, 3))
+        height, width = pixels.shape
+        walks, before_end = _rays(self.sensor_px // scale)
+        xs = walks[..., 0] + pos[0] // scale
+        ys = walks[..., 1] + pos[1] // scale
+        inside = (xs >= 0) & (xs < width) & (ys >= 0) & (ys < height)
+        real = pixels[ys.clip(0, height - 1), xs.clip(0, width - 1)]
         wall = inside & (real == WALL_PX)
         walls = wall.cumsum(axis=1)
         stop = ~inside | (wall & (walls >= MAX_WALL_PIXELS)) | (~wall & (walls > 0))
-        seen = _before_end & ~np.logical_or.accumulate(stop, axis=1)
+        seen = before_end & ~np.logical_or.accumulate(stop, axis=1)
         x, y, value = xs[seen], ys[seen], real[seen]
+        if scale > 1:
+            step = np.arange(scale)
+            x = (x[:, None, None] * scale + step[None, None, :]).repeat(scale, axis=1).ravel()
+            y = (y[:, None, None] * scale + step[None, :, None]).repeat(scale, axis=2).ravel()
+            value = value.repeat(scale * scale)
         old = self.grid[y, x]
         changed = bool(((old != UNKNOWN_PX) & (old != value)).any())
         self.grid[y, x] = value
@@ -180,17 +215,10 @@ class Belief:
         """Frontier points [n, 2], ordered by x then y.
 
         The belief is downsampled by 4: a block is wall if any pixel is wall,
-        else unknown if any is unknown, else free. A frontier is a free block
-        with 2 to 7 unknown blocks among its 8 neighbours (outside the map does
-        not count); its point is its top-left pixel.
+        else unknown if any is unknown, else free. A frontier (frontier_points)
+        is a block; its point is its top-left pixel.
         """
         blocks = self.grid.reshape(HEIGHT // BLOCK, BLOCK, WIDTH // BLOCK, BLOCK)
         wall = (blocks == WALL_PX).any(axis=(1, 3))
         unknown = (blocks == UNKNOWN_PX).any(axis=(1, 3)) & ~wall
-        free = ~wall & ~unknown
-        pad = np.pad(unknown.astype(np.int64), 1)
-        near = sum(
-            pad[1 + dy:pad.shape[0] - 1 + dy, 1 + dx:pad.shape[1] - 1 + dx]
-            for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy
-        )
-        return np.argwhere((free & (near > 1) & (near < 8)).T) * BLOCK
+        return frontier_points(~wall & ~unknown, unknown) * BLOCK

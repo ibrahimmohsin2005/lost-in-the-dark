@@ -6,6 +6,7 @@ torch = pytest.importorskip("torch")
 from darklab.export import export, load_network  # noqa: E402
 from darklab.robots import MODELS, Policy, model_inputs  # noqa: E402
 from darklab.graph_uniform import Graph  # noqa: E402
+from darklab.graph_beacon import BeaconGraph  # noqa: E402
 from conftest import LAB  # noqa: E402
 
 ROBOTS = ("ariadne", "large")
@@ -28,11 +29,24 @@ def random_graph(n: int, seed: int) -> Graph:
     return Graph(nodes, adj, rng.integers(0, 40, size=n), rng.random(n) < 0.3, 0, neighbours)
 
 
+def random_beacon_graph(n: int, seed: int) -> BeaconGraph:
+    graph = random_graph(n, seed)
+    rng = np.random.default_rng(seed + 100)
+    graph.utility[rng.choice(n, size=n // 2, replace=False)] = 0
+    beacons = np.nonzero(graph.utility)[0][:25].tolist()
+    return BeaconGraph(**vars(graph), beacons=beacons)
+
+
 def torch_scores(network, graph: Graph) -> np.ndarray:
     feed = {name: torch.from_numpy(value.copy()) for name, value in model_inputs(graph).items()}
     with torch.no_grad():
-        logp = network(feed["node_inputs"], feed["edge_inputs"], feed["current_index"],
-                       None, feed["edge_padding_mask"], feed["edge_mask"])
+        if isinstance(graph, BeaconGraph):
+            logp = network(feed["node_inputs"], feed["edge_inputs"], feed["current_index"],
+                           feed["center_index"], None, feed["edge_padding_mask"],
+                           feed["edge_mask"], feed["center_mask"])[1]
+        else:
+            logp = network(feed["node_inputs"], feed["edge_inputs"], feed["current_index"],
+                           None, feed["edge_padding_mask"], feed["edge_mask"])
     return logp[0, 1:1 + len(graph.neighbours)].numpy()
 
 
@@ -58,13 +72,13 @@ def test_node_0_as_a_neighbour_is_not_masked():
     assert feed["edge_padding_mask"][0, 0, :4].tolist() == [1, 0, 0, 1]
 
 
-@pytest.mark.parametrize("robot", ROBOTS)
+@pytest.mark.parametrize("robot", [*ROBOTS, "hdplanner"])
 def test_exported_and_committed_models_match_pytorch(robot, tmp_path):
     network = load_network(robot)
     fresh = Policy(robot, export(robot, tmp_path))
     committed = Policy(robot)
     for seed, n in enumerate((40, 150, 400)):
-        graph = random_graph(n, seed)
+        graph = (random_beacon_graph if robot == "hdplanner" else random_graph)(n, seed)
         expected = torch_scores(network, graph)
         for policy in (fresh, committed):
             got = policy.scores(graph)
@@ -72,7 +86,7 @@ def test_exported_and_committed_models_match_pytorch(robot, tmp_path):
             assert np.abs(got - expected).max() < 1e-4
 
 
-@pytest.mark.parametrize("robot", ROBOTS)
+@pytest.mark.parametrize("robot", [*ROBOTS, "hdplanner"])
 def test_the_licence_sits_beside_the_model(robot):
     assert "MARMot Lab" in (MODELS / f"LICENSE-{robot}.txt").read_text()
 

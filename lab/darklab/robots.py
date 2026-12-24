@@ -2,14 +2,30 @@
 
 The TypeScript engine must reproduce run_race move for move.
 
-Model (authors' PolicyNet; features are computed in float64 and then stored as
-float32, which a Float32Array does the same way):
+Models (authors' PolicyNets; features are computed in float64 and then stored as
+float32, which a Float32Array does the same way).
+
+ARiADNE and Large-Scale (darklab.graph_uniform), 20 slots:
     node_inputs       float32 [1, n, 4]   x / 640, y / 640, utility / 50, visited
     edge_mask         float32 [1, n, n]   0 where the edge i -> j exists, else 1
     current_index     int64   [1, 1, 1]   the robot's node
     edge_inputs       int64   [1, 1, 20]  the robot's node, its moves, then zeros
     edge_padding_mask int64   [1, 1, 20]  1 on slot 0 and on every unused slot
     logp (output)     float32 [1, 20]     log-probability of each slot
+
+HDPlanner (darklab.graph_beacon), 25 slots, no padding of nodes:
+    node_inputs       float32 [1, n, 5]   (x - robot x) / 300, (y - robot y) / 300
+                                          (full px: metres / 60), utility,
+                                          visited, 1 if a beacon else 0
+    edge_mask         float32 [1, n, n]   0 where the edge i -> j exists, else 1
+    current_index     int64   [1, 1, 1]   the robot's node
+    edge_inputs       int64   [1, 25, 1]  the robot's node, its moves, then zeros
+    edge_padding_mask int64   [1, 1, 25]  1 on slot 0 and on every unused slot
+    center_index      int64   [1, 1, 25]  the beacons, then zeros
+    center_mask       int64   [1, 1, 25]  1 wherever center_index is 0 (so node 0
+                                          is never picked as a beacon: authors')
+    logp (output)     float32 [1, 25]     log-probability of each slot
+The network picks a beacon itself (argmax) and scores the moves towards it.
 """
 import math
 from collections.abc import Sequence
@@ -20,9 +36,10 @@ from pathlib import Path
 import numpy as np
 import onnxruntime
 
+from darklab.graph_beacon import MAX_BEACONS, BeaconGraph, build_beacon
 from darklab.graph_uniform import K_NEAREST, Graph, build_uniform
 from darklab.grid import CELL, Maze, start_px
-from darklab.world import FREE_PX, Belief, World
+from darklab.world import FREE_PX, SENSOR_RANGE, Belief, World
 
 MODELS = Path(__file__).resolve().parents[2] / "site" / "public" / "models"
 # A node's utility below this becomes 0.
@@ -33,7 +50,36 @@ STUCK_WINDOW, STUCK_SPOTS = 20, 2
 DROP_MARGIN = 14  # a block this close to the robot is not dropped
 
 
+BEACON_SLOTS = 25
+
+
+def _beacon_inputs(graph: BeaconGraph) -> dict[str, np.ndarray]:
+    flag = np.zeros(len(graph.nodes))
+    flag[graph.beacons] = 1
+    offset = graph.nodes - graph.nodes[graph.current]
+    features = np.stack([offset[:, 0] / 300, offset[:, 1] / 300, graph.utility, graph.visited, flag], axis=1)
+    slots = [graph.current, *graph.neighbours]
+    edges = np.zeros(BEACON_SLOTS, dtype=np.int64)
+    edges[:len(slots)] = slots
+    padding = np.ones(BEACON_SLOTS, dtype=np.int64)
+    padding[1:len(slots)] = 0
+    centres = np.zeros(MAX_BEACONS, dtype=np.int64)
+    centres[:len(graph.beacons)] = graph.beacons
+    return {
+        "node_inputs": features.astype(np.float32)[None],
+        "edge_mask": (~graph.adj).astype(np.float32)[None],
+        "current_index": np.array([[[graph.current]]], dtype=np.int64),
+        "edge_inputs": edges[None, :, None],
+        "edge_padding_mask": padding[None, None],
+        "center_index": centres[None, None],
+        "center_mask": (centres == 0).astype(np.int64)[None, None],
+    }
+
+
 def model_inputs(graph: Graph) -> dict[str, np.ndarray]:
+    """The network's inputs for either kind of graph."""
+    if isinstance(graph, BeaconGraph):
+        return _beacon_inputs(graph)
     features = np.stack([graph.nodes[:, 0] / 640, graph.nodes[:, 1] / 640,
                          graph.utility / 50, graph.visited], axis=1)
     slots = [graph.current, *graph.neighbours]
@@ -94,7 +140,7 @@ def _is_stuck(spots: list[tuple[int, int]]) -> bool:
 
 
 def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int = 128,
-             policy: Policy | None = None) -> Trace:
+             policy: Policy | None = None, sensor_px: int = SENSOR_RANGE) -> Trace:
     """One robot, alone, from the maze's start.
 
     `edits` are {step, kind, c, r}: each is applied before decision number `step`
@@ -110,6 +156,11 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
     The start counts as visited. A distance is math.sqrt of the integer squared
     length, summed in order.
 
+    The robot 'hdplanner' decides on a BeaconGraph whose lattice starts at the
+    maze's start. Its sensor works on the half-size map (Belief with scale 2), and
+    `sensor_px` (80, or its own 100 in the evaluation) sets how far it sees and
+    its utility range. The others have no such choice.
+
     Stuck: keep a list of spots, holding the start and then the position after
     every move and every refused move (waits add nothing). The robot is stuck
     when the list has more than 20 entries and its last 20 hold 2 or fewer
@@ -117,10 +168,12 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
     that first happened; it never ends a race. A race that reaches the limit ends
     'stuck' if the robot is stuck then, else 'limit'.
     """
-    min_utility = MIN_UTILITY[robot_id]
+    if sensor_px != SENSOR_RANGE and robot_id != "hdplanner":
+        raise ValueError("only hdplanner has a second sensor range")
     policy = policy or _policy(robot_id)
-    world, belief = World(maze), Belief()
-    pos = start_px(maze)
+    world = World(maze)
+    belief = Belief(sensor_px, 2) if robot_id == "hdplanner" else Belief()
+    pos = origin = start_px(maze)
     belief.sense(world, pos)
     visited, path, spots = {pos}, [pos], [pos]
     distance, refused, stuck_at, end = 0.0, 0, None, None
@@ -143,7 +196,10 @@ def run_race(robot_id: str, maze: Maze, edits: Sequence[dict] = (), limit: int =
         if step == limit:
             break
 
-        graph = build_uniform(belief, pos, visited, min_utility)
+        if robot_id == "hdplanner":
+            graph = build_beacon(belief, pos, origin, visited, sensor_px)
+        else:
+            graph = build_uniform(belief, pos, visited, MIN_UTILITY[robot_id])
         waiting = ("trapped" if not graph.neighbours
                    else "stopped" if not graph.utility.any() else None)
         if waiting:
