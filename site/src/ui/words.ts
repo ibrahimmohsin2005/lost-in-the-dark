@@ -35,7 +35,7 @@ export function doing(name: string, status: Status, end: RaceEnd | null, waiting
 /** How it finished, for the result; no end means the race was called off first. */
 export const ending = (end: RaceEnd | null) => (end ? ENDS[end] : 'Still exploring when the race ended');
 
-export function editWords(kind: EditKind, result: EditResult, paused: boolean): string {
+export function editWords(kind: EditKind, result: EditResult): string {
   if (result.ok) {
     // Where nobody has looked, nothing is claimed about what was there.
     if (result.unseen === 'all') return "Done. You'll see it when an explorer gets there.";
@@ -45,8 +45,6 @@ export function editWords(kind: EditKind, result: EditResult, paused: boolean): 
   switch (result.why) {
     case 'robot':
       return 'Too close to an explorer.';
-    case 'cooldown':
-      return paused ? 'Resume the race, then wait a moment.' : 'Wait a moment.';
     case 'border':
       return "The outer wall can't be changed.";
     case 'nothing':

@@ -181,26 +181,44 @@ describe('the referee', () => {
 });
 
 describe('edits nobody can see', () => {
-  it('give the same answer whether or not they change anything, and start the wait', () => {
+  it('give the same answer whether or not they change anything', () => {
     const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
     expect(race.edit('smash', 30, 20)).toEqual({ ok: true, unseen: 'all' });
-    expect(race.edit('smash', 30, 20)).toEqual({ ok: false, why: 'cooldown' });
+    expect(race.edit('smash', 30, 20)).toEqual({ ok: true, unseen: 'all' });
   });
 });
 
 describe('edits', () => {
-  it('are rejected near an explorer, too soon, at the border or if they change nothing', async () => {
+  it('are rejected near an explorer, at the border or if they change nothing', async () => {
     const race = new Race(openMaze(), { ariadne: toward([600, 39]) });
     expect(race.edit('drop', 3, 2)).toEqual({ ok: false, why: 'robot' }); // x from 48
     expect(race.edit('drop', 0, 5)).toEqual({ ok: false, why: 'border' });
     expect(race.edit('drop', 10.5, 5)).toEqual({ ok: false, why: 'border' });
     expect(race.edit('smash', 5, 2)).toEqual({ ok: false, why: 'nothing' });
     expect(race.edit('drop', 20, 20)).toEqual({ ok: true, unseen: 'all' });
-    await wait(race, 1900);
-    expect(race.edit('drop', 25, 20)).toEqual({ ok: false, why: 'cooldown' });
-    await wait(race, 100);
     expect(race.edit('drop', 25, 20)).toEqual({ ok: true, unseen: 'all' });
-    expect(count(await race.tick(100), 'edit')).toBe(1);
+    expect(count(await race.tick(100), 'edit')).toBe(2);
+  });
+
+  it('all count, however quickly they follow one another, while an explorer is deciding too', async () => {
+    let answer = () => {};
+    const slow: Policy = {
+      ...stub(() => 0),
+      scores: (g) => new Promise((resolve) => (answer = () => resolve(Float32Array.from(g.neighbours, (_, i) => -i)))),
+    };
+    const race = new Race(openMaze(), { ariadne: slow });
+    const ticking = race.tick(100);
+    await Promise.resolve();
+    for (let c = 8; c < 36; c += 2) expect(race.edit('drop', c, 20).ok, `block ${c}`).toBe(true);
+    // In sight of the one deciding, one after another with no time between.
+    expect(race.edit('drop', 5, 2)).toEqual({ ok: true });
+    expect(race.edit('smash', 5, 2)).toEqual({ ok: true });
+    for (let i = 0; i < 20; i++) {
+      answer();
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(count([...await ticking, ...race.drain()], 'edit')).toBe(16);
   });
 });
 

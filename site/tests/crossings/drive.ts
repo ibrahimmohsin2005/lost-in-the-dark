@@ -24,13 +24,15 @@ export interface Count {
 export interface Tally {
   robots: Record<string, Count>;
   edits: Record<'drop' | 'smash', number>;
+  /** Edits made in bursts, 10 a second, at the way ahead: counted in `edits` too. */
+  burst: number;
 }
 
 const blankCount = (): Count =>
   ({ races: 0, crossings: 0, jumps: 0, refused: 0, bounces: 0, walled: 0, trapped: 0, freed: 0, explored: 0 });
 
 export const blankTally = (): Tally =>
-  ({ robots: Object.fromEntries(ROBOTS.map((id) => [id, blankCount()])), edits: { drop: 0, smash: 0 } });
+  ({ robots: Object.fromEntries(ROBOTS.map((id) => [id, blankCount()])), edits: { drop: 0, smash: 0 }, burst: 0 });
 
 /** mulberry32: small and the same everywhere. */
 export function seeded(seed: number): () => number {
@@ -105,12 +107,20 @@ export async function changedRace(
   let edits = 0;
   let next = 500 + rng() * 2000;
 
-  const attempt = (): void => {
+  /** Edits left in the burst under way, and the bursts so far. */
+  let burst = 0;
+  let bursts = 0;
+
+  /** One edit; `aimed` is one of a burst, at the way ahead of someone on the move. */
+  const attempt = (aimed = false): void => {
     const state = race.snapshot();
     const robots = state.robots.filter((r) => r.status !== 'done');
     if (!robots.length) return;
     const trapped = robots.filter((r) => r.status === 'trapped');
-    const robot = trapped.length && rng() < 0.7 ? trapped[below(rng, trapped.length)]! : robots[below(rng, robots.length)]!;
+    const moving = robots.filter((r) => r.status !== 'trapped' && heading.has(r.id));
+    if (aimed && !moving.length) return;
+    const robot = aimed ? moving[below(rng, moving.length)]!
+      : trapped.length && rng() < 0.7 ? trapped[below(rng, trapped.length)]! : robots[below(rng, robots.length)]!;
     const way = heading.get(robot.id);
     const roll = rng();
     const cells: ['drop' | 'smash', number, number][] = [];
@@ -125,11 +135,21 @@ export async function changedRace(
         around('drop', { x: robot.x + ((end.x - robot.x) * d) / length, y: robot.y + ((end.y - robot.y) * d) / length });
       }
     };
-    if (robot.status !== 'trapped') {
+    if (aimed) {
+      if (roll < 0.35) {
+        // Open again what was just shut ahead, and whatever stands there.
+        for (const [dx, dy] of [[0, 0], [32, 0], [-32, 0], [0, 32], [0, -32]] as const) {
+          const spot = { x: way!.to.x + dx, y: way!.to.y + dy };
+          if (walls.isWall(spot.x, spot.y)) around('smash', spot);
+        }
+      }
+      if (!cells.length) along(way!.to);
+      cells.push(...cells.splice(0, below(rng, cells.length)));
+    } else if (robot.status !== 'trapped') {
       if (roll < 0.6 && way) along(way.to); // on the way ahead
       else if (roll < 0.7 && way) along(way.from); // on the way back
     }
-    if (robot.status === 'trapped') {
+    if (!aimed && robot.status === 'trapped') {
       // Open the walls it knows of, nearest first: the way out it could see.
       const near: [number, Spot][] = [];
       robot.known.forEach((value, i) => {
@@ -138,7 +158,7 @@ export async function changedRace(
       });
       near.sort((a, b) => a[0] - b[0]);
       for (const [, spot] of near.slice(below(rng, 4))) around('smash', spot);
-    } else if (roll >= 0.7 || !cells.length) {
+    } else if (!aimed && (roll >= 0.7 || !cells.length)) {
       // Smash a wall near it, or change something anywhere.
       for (let i = 0; i < 40; i++) {
         const near = roll >= 0.85 && i < 30;
@@ -157,6 +177,10 @@ export async function changedRace(
       if (block.every((i) => cellsNow[i] === floor)) return;
       for (const i of block) cellsNow[i] = floor;
       tally.edits[kind]++;
+      if (aimed) {
+        tally.burst++;
+        return;
+      }
       edits++;
       next = time + 2000 + rng() * (3000 / speed);
       return;
@@ -206,6 +230,15 @@ export async function changedRace(
       if (rng() < 0.3) duringDecision = () => { duringDecision = undefined; attempt(); };
       else attempt();
     }
+    if (!burst && bursts < 3 && rng() < 0.01) {
+      burst = 5 + below(rng, 16);
+      bursts++;
+    }
+    if (burst) {
+      burst--;
+      if (rng() < 0.3) duringDecision = () => { duringDecision = undefined; attempt(true); };
+      else attempt(true);
+    }
     const events = await race.tick(TICK);
     time += TICK;
     travelled.clear();
@@ -224,6 +257,6 @@ export async function changedRace(
     }
     // Nothing left to change and nobody moving: let the waiting ones end.
     const still = state.robots.every((r) => r.status === 'done' || r.status === 'trapped');
-    if (still && (!more || time > next + 30_000)) race.finish();
+    if (still && !burst && (!more || time > next + 30_000)) race.finish();
   }
 }

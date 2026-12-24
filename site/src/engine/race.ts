@@ -19,7 +19,6 @@ import {
 
 export const SPEED = 20; // px a second at 1x
 export const MOVE_LIMIT = 128; // moves and refused moves
-export const EDIT_COOLDOWN = 2000; // ms of race time
 const MAX_TICK = 100; // ms: a later or longer tick does not make anyone jump
 const REFUSAL_REST = 10; // px of travel an explorer stands for after a refusal
 const ORDER: readonly RobotId[] = ['ariadne', 'large', 'hdplanner', 'ours'];
@@ -30,7 +29,7 @@ export type Status = 'ok' | 'stuck' | 'trapped' | 'done';
 /** 'error': its model stopped working, and it takes no further part. */
 export type RaceEnd = EndReason | 'error';
 /** `unseen`: how much of the block no explorer had ever seen, if any. */
-export type EditResult = { ok: true; unseen?: 'all' | 'part' } | { ok: false; why: 'robot' | 'border' | 'cooldown' | 'nothing' | 'over' };
+export type EditResult = { ok: true; unseen?: 'all' | 'part' } | { ok: false; why: 'robot' | 'border' | 'nothing' | 'over' };
 
 interface Spot { x: number; y: number }
 
@@ -138,7 +137,6 @@ export class Race {
   /** Told how long each decision took, its graph and its network together. */
   onDecision?: (id: RobotId, ms: number) => void;
   private t = 0;
-  private lastEdit = -Infinity;
   private closed = false;
   private busy = false;
   private events: RaceEvent[] = [];
@@ -396,7 +394,6 @@ export class Race {
   edit(kind: EditKind, c: number, r: number): EditResult {
     if (this.closed) return { ok: false, why: 'over' };
     if (!inEditRange(c, r)) return { ok: false, why: 'border' };
-    if (this.t - this.lastEdit < EDIT_COOLDOWN - 1e-6) return { ok: false, why: 'cooldown' };
     if (kind === 'drop' && this.runners.some((runner) => tooClose(pixel(runner), c, r))) {
       return { ok: false, why: 'robot' };
     }
@@ -406,7 +403,6 @@ export class Race {
     const before = racing.map((runner) => runner.explorer.sight(this.world, pixel(runner)));
     // Saying that nothing changed would tell what lies where nobody has looked.
     if (!this.world.edit(kind, c, r) && !unseen.length) return { ok: false, why: 'nothing' };
-    this.lastEdit = this.t;
     this.emit({ t: this.t, type: 'edit', kind, c, r });
     if (unseen.length) this.hidden.push(unseen);
     this.tell(cells.filter((i) => !unseen.includes(i)));

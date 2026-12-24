@@ -16,10 +16,11 @@ export default function setup() {
       }
       total.edits.drop += tally.edits.drop;
       total.edits.smash += tally.edits.smash;
+      total.burst += tally.burst;
     }
     console.table(total.robots);
     const sum = (key: keyof Count) => ROBOTS.reduce((n, id) => n + total.robots[id]![key], 0);
-    console.log(`accepted edits: ${total.edits.drop} drops, ${total.edits.smash} smashes`);
+    console.log(`accepted edits: ${total.edits.drop} drops, ${total.edits.smash} smashes, ${total.burst} of them in bursts`);
     console.log(`explorer races: ${sum('races')}\ncrossings: ${sum('crossings')}`);
   };
 }

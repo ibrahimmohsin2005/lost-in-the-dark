@@ -295,11 +295,10 @@ describe('the words on the race screen', () => {
     expect(percent(1)).toBe('100%');
     expect(doing('HDPlanner', 'done', 'error')).toEqual({ words: 'HDPlanner stopped working', alarm: true });
     expect(doing('x', 'trapped', null).alarm).toBe(true);
-    expect(editWords('drop', { ok: false, why: 'robot' }, false)).toBe('Too close to an explorer.');
-    expect(editWords('drop', { ok: false, why: 'cooldown' }, false)).toBe('Wait a moment.');
+    expect(editWords('drop', { ok: false, why: 'robot' })).toBe('Too close to an explorer.');
     // Nothing is claimed about ground nobody has seen.
-    expect(editWords('drop', { ok: true, unseen: 'all' }, false)).toBe("Done. You'll see it when an explorer gets there.");
-    expect(editWords('smash', { ok: true, unseen: 'part' }, false)).toBe('Done.');
+    expect(editWords('drop', { ok: true, unseen: 'all' })).toBe("Done. You'll see it when an explorer gets there.");
+    expect(editWords('smash', { ok: true, unseen: 'part' })).toBe('Done.');
     expect(doing('x', 'trapped', null, 'stopped')).toEqual({ words: 'Sees nowhere new to go', alarm: false });
     expect(doing('x', 'trapped', null, 'walled in').words).toBe('TRAPPED: no way on');
   });

@@ -216,11 +216,33 @@ test('pause stops the clock; walls change by clicking, with plain refusals', asy
   await clickBlock(page, ...dark);
   await expect(note(page)).toHaveText(done);
   await clickBlock(page, ...dark);
-  await expect(note(page)).toHaveText('Wait a moment.');
-  await page.waitForTimeout(2200);
-  await clickBlock(page, ...dark);
   await expect(note(page)).toHaveText(done);
   expect(errors).toEqual([]);
+});
+
+test('walls dropped one after another, as fast as they can be clicked, all count', async ({ page }) => {
+  await choose(page, 81);
+  await running(page);
+  await pick(page, 'Drop a wall');
+  // Five blocks of floor that nobody has seen, well apart.
+  const blocks: [number, number][] = await page.evaluate(() => {
+    const found: [number, number][] = [];
+    const box = document.querySelector('#app > canvas')!.getBoundingClientRect();
+    const { known, truth, screenOf } = window.raceDebug;
+    for (let r = 26; r > 1 && found.length < 5; r--)
+      for (let c = 36; c > 1 && found.length < 5; c--) {
+        const { x, y } = screenOf(c, r);
+        const inside = x > box.left + 40 && x < box.right - 40 && y > box.top + 40 && y < box.bottom - 40;
+        const cells = [0, 1, 40, 41].map((d) => r * 40 + c + d);
+        if (inside && cells.every((i) => known[i] === 0 && truth[i] === 1) && found.every(([a, b]) => Math.abs(a - c) > 2 || Math.abs(b - r) > 2)) found.push([c, r]);
+      }
+    return found;
+  });
+  expect(blocks).toHaveLength(5);
+  for (const block of blocks) await clickBlock(page, ...block);
+  await expect
+    .poll(() => page.evaluate((blocks) => blocks.filter(([c, r]) => window.raceDebug.truth[r! * 40 + c!] === 0).length, blocks))
+    .toBe(5);
 });
 
 /** A passage out into a great hall, raced with that way shut at once. */

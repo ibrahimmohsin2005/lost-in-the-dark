@@ -178,7 +178,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       heard = performance.now();
       if (import.meta.env.DEV) Object.assign(debug, { frame: message, timings: message.timings });
     } else if (message.type === 'editResult' && message.race === number) {
-      note(editWords(message.kind, message.result, halted()));
+      note(editWords(message.kind, message.result));
     } else if (message.type === 'alive' && message.race === number) {
       heard = performance.now();
     } else if (message.type === 'error' && message.race === number) {
