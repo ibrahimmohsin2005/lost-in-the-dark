@@ -72,10 +72,18 @@ export interface Surface {
   take?: [torch: number, flame: number];
   /** Ignore the scanned roughness: dry rock. */
   matte?: boolean;
+  /** Moss over what faces the sky. */
+  moss?: boolean;
+  /** How bright it stays where nothing is known: 0 goes to black, 1 ignores the darkness. */
+  unknown?: number;
+  /** Its vertex colours fade it out to true black, highlights and all. */
+  fades?: boolean;
+  /** Instances choose a half of the map with `aHalf`. */
+  halves?: boolean;
 }
 
 export function dress<M extends THREE.MeshStandardMaterial>(material: M, surface: Surface = {}): M {
-  const { maps, hides, grime = 0, rim, take = [1, 1], matte } = surface;
+  const { maps, hides, grime = 0, rim, take = [1, 1], matte, moss: mossy, unknown = 0, fades, halves } = surface;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     if (maps)
@@ -105,6 +113,11 @@ dw = instanceMatrix * dw;
 vDW = (modelMatrix * dw).xyz;`,
       );
 
+    if (halves)
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aHalf;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x += aHalf;');
+
     let fragment = shader.fragmentShader.replace(
       '#include <common>',
       `#include <common>
@@ -122,8 +135,9 @@ const vec2 MAP = vec2(${MAP_X}.0, ${MAP_Z}.0);`,
       fragment = fragment
         .replace(
           '#include <map_fragment>',
-          `vec3 wn = normalize(cross(dFdx(vDW), dFdy(vDW)));
-vec3 tw = pow(abs(wn), vec3(6.0)); tw /= tw.x + tw.y + tw.z;
+          `vec3 face_ = cross(dFdx(vDW), dFdy(vDW));
+vec3 wn = face_ / max(length(face_), 1e-12);
+vec3 tw = pow(abs(wn), vec3(6.0)); tw /= max(tw.x + tw.y + tw.z, 1e-4);
 vec3 tp = vDW * uScale;
 #ifdef USE_INSTANCING_COLOR
 tp += vColor.rgb * 17.0;
@@ -140,7 +154,14 @@ float damp = smoothstep(0.62, 0.78, fbm(vDW.xz * 0.8 + 31.0)) * step(0.5, wn.y) 
 diffuseColor.rgb *= 1.0 - damp * 0.45;
 arm.g *= 1.0 - damp * 0.6;
 float soil = smoothstep(0.45, 0.75, fbm(vDW.xz * 0.45 + 57.0)) * step(0.5, wn.y) * step(vDW.y, 0.1);
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.62, 0.45), soil);`,
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.62, 0.45), soil);
+${
+  mossy
+    ? `float patch_ = smoothstep(0.66, 0.84, fbm(vDW.xz * 0.55 + 3.0) + 0.25 * fbm(vDW.xz * 4.0) - 0.08) * smoothstep(0.55, 0.85, wn.y);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.066, 0.028) * (0.5 + 1.4 * fbm(vDW.xz * 9.0)), patch_ * 0.85);
+arm.g = mix(arm.g, 1.0, patch_);`
+    : ''
+}`,
         )
         .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${matte ? '1.0' : 'clamp(roughness * arm.g, 0.3, 1.0)'};`)
         .replace(
@@ -206,10 +227,13 @@ outgoingLight += diffuseColor.rgb * vec3(1.0, 0.9, 0.78) * (0.2 + 0.85 * saturat
             : ''
         }
 #include <opaque_fragment>
-gl_FragColor.rgb *= smoothstep(0.05, 0.95, knownAt(vDW.xz + worldN.xz * 0.3));`,
+gl_FragColor.rgb *= mix(${unknown.toFixed(2)}, 1.0, smoothstep(0.05, 0.95, knownAt(vDW.xz + worldN.xz * 0.3)));
+${fades ? 'gl_FragColor.rgb *= smoothstep(0.0, 0.55, vColor.r);' : ''}
+// A sliver seen edge on can come out as not-a-number or blinding, and bloom makes a lamp of it.
+if (!(dot(gl_FragColor.rgb, vec3(1.0)) < 24.0)) gl_FragColor.rgb = vec3(0.0);`,
       );
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `dungeon:${Boolean(maps)}:${Boolean(hides)}:${grime}:${Boolean(rim)}:${take}:${matte}`;
+  material.customProgramCacheKey = () => `dungeon:${Boolean(maps)}:${Boolean(hides)}:${grime}:${Boolean(rim)}:${take}:${matte}:${mossy}:${unknown}:${fades}:${halves}`;
   return material;
 }

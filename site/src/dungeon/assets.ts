@@ -1,6 +1,7 @@
 /** Everything fetched: all served from the site itself. See public/assets/CREDITS.md. */
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export type Maps = { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture };
@@ -14,6 +15,7 @@ export interface Assets {
 }
 
 export async function loadAssets(anisotropy: number): Promise<Assets> {
+  await MeshoptSimplifier.ready;
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const images = new THREE.TextureLoader();
   const map = async (name: string, srgb = false) => {

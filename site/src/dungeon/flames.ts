@@ -8,19 +8,22 @@ export interface Flame {
   z: number;
   size: number;
   colour: THREE.Color;
+  /** A hotter heart in its own colour; by default a warm white. */
+  core?: THREE.Color;
 }
 
 const VERTEX = /* glsl */ `
-attribute vec3 aAt, aColour;
+attribute vec3 aAt, aColour, aCore;
 attribute float aSize, aSeed;
 uniform float uTime, uKind;
 varying vec2 vUv;
-varying vec3 vColour;
+varying vec3 vColour, vCore;
 varying float vSeed, vLife;
 ${NOISE}
 void main() {
   vUv = uv;
   vColour = aColour;
+  vCore = aCore;
   vSeed = aSeed;
   vec3 at = aAt;
   vec2 size = vec2(aSize);
@@ -51,7 +54,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform float uTime, uKind;
 varying vec2 vUv;
-varying vec3 vColour;
+varying vec3 vColour, vCore;
 varying float vSeed, vLife;
 ${NOISE}
 void main() {
@@ -65,7 +68,7 @@ void main() {
     float body = smoothstep(width, width * 0.25, abs(x));
     body *= smoothstep(1.0, 0.55, y + (n - 0.5) * 0.7) * smoothstep(0.0, 0.14, y);
     float core = body * smoothstep(0.55, 0.12, length(vec2(x * 2.4, y - 0.24)));
-    vec3 c = vColour * body * 1.45 + mix(vColour, vec3(1.0, 0.8, 0.35), 0.55) * core * 1.15;
+    vec3 c = vColour * body * 1.45 + vCore * core * 1.15;
     gl_FragColor = vec4(c, 1.0);
   } else if (uKind < 1.5) {
     float d = length(q) * 2.0;
@@ -93,16 +96,20 @@ export function createFlames(flames: readonly Flame[]): THREE.Group {
     const at = new Float32Array(n * 3);
     const colour = new Float32Array(n * 3);
     const size = new Float32Array(n);
+    const heart = new Float32Array(n * 3);
     const seed = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const f = flames[Math.floor(i / copies)]!;
       at.set([f.x, f.y, f.z], i * 3);
       colour.set([f.colour.r, f.colour.g, f.colour.b], i * 3);
       size[i] = f.size;
+      const core = f.core ?? f.colour.clone().lerp(new THREE.Color(1.0, 0.8, 0.35), 0.55);
+      heart.set([core.r, core.g, core.b], i * 3);
       seed[i] = (Math.abs(Math.sin((i + 1) * 91.7 + kind)) * 437.5) % 1;
     }
     geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 3));
     geometry.setAttribute('aColour', new THREE.InstancedBufferAttribute(colour, 3));
+    geometry.setAttribute('aCore', new THREE.InstancedBufferAttribute(heart, 3));
     geometry.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 1));
     geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
     geometry.instanceCount = n;
@@ -131,7 +138,8 @@ export function createFlames(flames: readonly Flame[]): THREE.Group {
 /** Low warm-grey mist lying over what nobody has seen. */
 export function createMist(): THREE.Group {
   const group = new THREE.Group();
-  for (const [height, scale, alpha] of [[0.25, 0.36, 0.7], [0.7, 0.55, 0.55], [1.05, 0.8, 0.36]] as const) {
+  // The top two lie over the rock cover, so an enclosed hollow reads as mist, not a pit.
+  for (const [height, scale, alpha] of [[0.4, 0.36, 0.75], [1.55, 0.5, 0.6], [1.9, 0.8, 0.36]] as const) {
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 30).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
@@ -150,7 +158,7 @@ void main() {
   float m = fbm(p * uScale * vec2(0.7, 1.35) + vec2(uTime * 0.05, -uTime * 0.02) + warp * 2.6);
   float a = smoothstep(0.3, 0.95, m) * unknown * edge.x * edge.y * uAlpha;
   if (a < 0.004) discard;
-  gl_FragColor = vec4(vec3(0.042, 0.035, 0.031), a);
+  gl_FragColor = vec4(vec3(0.052, 0.045, 0.043), a);
 }`,
         transparent: true,
         depthWrite: false,

@@ -5,10 +5,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { fitPose, glide, type Pose } from './framing';
 
 export interface View {
   /** Points that must stay in frame. */
-  box: THREE.Box3;
+  points: THREE.Vector3[];
   /** Degrees above the floor, and round from straight on. */
   elevation: number;
   azimuth: number;
@@ -63,34 +64,20 @@ export function createStage(canvas: HTMLCanvasElement) {
   composer.addPass(new ShaderPass(GRADE));
 
   let view: View | undefined;
-  const fit = () => {
+  let goal: Pose | undefined;
+  let held: Pose | undefined;
+  let last: number | undefined;
+  const look = () => {
+    if (!held) return;
+    camera.position.copy(held.position);
+    camera.lookAt(held.aim);
+    camera.updateMatrixWorld();
+  };
+  const fit = (snap: boolean) => {
     if (!view) return;
-    const { box, fill } = view;
-    const elevation = THREE.MathUtils.degToRad(view.elevation);
-    const azimuth = THREE.MathUtils.degToRad(view.azimuth);
-    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
-      (i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z),
-    );
-    const back = new THREE.Vector3(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
-    const aim = box.getCenter(new THREE.Vector3());
-    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * fill;
-    const tanX = tanY * camera.aspect;
-    for (let pass = 0; pass < 6; pass++) {
-      const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
-      const up = back.clone().cross(right);
-      let distance = 1;
-      for (const corner of corners) {
-        const p = corner.clone().sub(aim);
-        distance = Math.max(distance, p.dot(back) + Math.max(Math.abs(p.dot(right)) / tanX, Math.abs(p.dot(up)) / tanY));
-      }
-      camera.position.copy(aim).addScaledVector(back, distance);
-      camera.lookAt(aim);
-      camera.updateMatrixWorld();
-      const seen = new THREE.Box2().setFromPoints(corners.map((c) => new THREE.Vector2().copy(c.clone().project(camera) as unknown as THREE.Vector2)));
-      const off = seen.getCenter(new THREE.Vector2());
-      const half = distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      if (pass < 5) aim.addScaledVector(right, off.x * half * camera.aspect).addScaledVector(up, off.y * half);
-    }
+    goal = fitPose(view.points, view.elevation, view.azimuth, view.fill, camera.fov, camera.aspect);
+    if (snap || !held) held = { position: goal.position.clone(), aim: goal.aim.clone() };
+    look();
   };
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -100,7 +87,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    fit();
+    fit(true);
   };
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -109,11 +96,19 @@ export function createStage(canvas: HTMLCanvasElement) {
     scene,
     camera,
     renderer,
-    frame(next: View) {
+    /** `ease` pulls the camera there over a second or two instead of cutting. */
+    frame(next: View, ease = false) {
       view = next;
-      fit();
+      fit(!ease);
     },
-    render() {
+    render(now = performance.now()) {
+      const dt = Math.min(0.1, (now - (last ?? now)) / 1000);
+      last = now;
+      if (goal && held) {
+        glide(held.position, goal.position, dt);
+        glide(held.aim, goal.aim, dt);
+        look();
+      }
       renderer.info.reset();
       composer.render();
     },

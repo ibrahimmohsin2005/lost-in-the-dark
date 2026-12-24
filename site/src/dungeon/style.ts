@@ -1,13 +1,14 @@
 /**
- * The style frame: a staged, held moment of gallery maze 81 to judge the look by.
- * ?style=1&maze=81&view=wide|close|lit
+ * The style frame: a staged, held moment of a gallery maze to judge the look by.
+ * ?style=1&maze=81|101|120&view=wide|close|lit
  */
 import * as THREE from 'three';
 import { COLS, decode, ROWS, type GalleryMaze, type Maze } from '../engine/grid';
 import { createNotice } from '../notice';
 import { loadAssets } from './assets';
-import { createFigure, IDS, loadCast, ROBOT_COLOURS, ROBOT_NAMES } from './figures';
+import { createFigure, fireOf, IDS, loadCast, ROBOT_COLOURS, ROBOT_NAMES } from './figures';
 import { createFlames, createMist, type Flame } from './flames';
+import { boardPoints, knownPoints } from './framing';
 import { layout } from './layout';
 import { createLightMap, type Source } from './lightmap';
 import { createMasonry } from './masonry';
@@ -15,6 +16,7 @@ import { braziers, createProps, EDGE_Y, edgeTorches, TORCH_OUT, TORCH_Y } from '
 import { createReveal, sightAlong } from './reveal';
 import { uniforms } from './shade';
 import { createStage, type View } from './stage';
+import { candleFlames, createStory } from './story';
 
 type Corner = [number, number];
 interface Staged {
@@ -51,15 +53,36 @@ function path(maze: Maze, from: Corner, to: Corner): Corner[] {
   return out;
 }
 
-function dungeonMoment(maze: Maze): Staged {
+/**
+ * Half-explored moments of three gallery mazes. Explorers 0, 2 and 3 stand close
+ * enough for one torchlit picture; `walks` are other ground someone has covered.
+ */
+const MOMENTS: Record<number, { goals: Corner[]; walks: [number, number][] | Corner[][]; headings: number[] }> = {
+  81: {
+    goals: [[16, 14], [7, 15], [16, 18], [20, 20]],
+    walks: [[[16, 17], [18, 10]], [[8, 17], [8, 21]]],
+    headings: [Math.PI / 2 + 0.1, 0.25, -Math.PI / 2 + 0.25, Math.PI + 0.35],
+  },
+  101: {
+    goals: [[15, 9], [7, 12], [17, 12], [19, 10]],
+    walks: [[[18, 12], [10, 8]], [[10, 8], [4, 23]], [[4, 23], [12, 24]], [[18, 12], [21, 21]]],
+    headings: [Math.PI / 2 + 0.3, 2.6, -0.4, Math.PI - 0.3],
+  },
+  120: {
+    goals: [[18, 12], [9, 9], [19, 16], [25, 15]],
+    walks: [[[28, 15], [18, 4]], [[18, 4], [28, 5]], [[9, 9], [6, 14]], [[23, 16], [14, 22]]],
+    headings: [0.5, Math.PI + 0.4, -0.7, Math.PI + 0.3],
+  },
+};
+
+function dungeonMoment(maze: Maze, id: number): Staged {
   const start: Corner = [maze.start.c + 1, maze.start.r + 1];
-  // Hand-picked for maze 81; three stand close enough for one torchlit picture.
-  const goals: Corner[] = [[16, 14], [8, 17], [16, 18], [20, 20]];
+  const moment = MOMENTS[id] ?? MOMENTS[81]!;
   return {
     maze,
-    routes: goals.map((g) => path(maze, start, g)),
-    also: [...path(maze, start, [18, 10]), ...path(maze, [18, 10], [26, 8]), ...path(maze, [8, 17], [8, 21])],
-    headings: [Math.PI / 2 + 0.1, 0.25, -Math.PI / 2 + 0.25, Math.PI + 0.35],
+    routes: moment.goals.map((g) => path(maze, start, g)),
+    also: (moment.walks as Corner[][]).flatMap(([from, to]) => path(maze, from!, to!)),
+    headings: moment.headings,
   };
 }
 
@@ -79,7 +102,8 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
     fetch('./data/gallery.json').then((r) => r.json() as Promise<GalleryMaze[]>),
   ]);
   const wanted = Number(params.get('maze') ?? 81);
-  const staged = dungeonMoment(decode((gallery.find((m) => m.id === wanted) ?? gallery[0]!).code));
+  const chosen = gallery.find((m) => m.id === wanted) ?? gallery[0]!;
+  const staged = dungeonMoment(decode(chosen.code), chosen.id);
   const { maze } = staged;
   const stands = staged.routes.map((r, i) => at(r.at(-1) ?? [maze.start.c + 1 + i, maze.start.r + 1]));
 
@@ -91,7 +115,7 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
   uniforms.uWallBlur.value = wallBlur(maze);
 
   const plan = layout(maze);
-  stage.scene.add(createMasonry(maze, plan, assets).object, createProps(plan, assets), createMist());
+  stage.scene.add(createMasonry(maze, plan, assets, reveal.cells), createProps(maze, plan, assets), createStory(plan, assets), createMist());
 
   // ---- light: discovered torches burn, and each explorer carries its own ----
   const open = (x: number, z: number) => {
@@ -101,12 +125,15 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
     return maze.cells[r * COLS + c] === 1;
   };
   const burning = [...plan.torches.filter((t) => reveal.cells[t.cell]), ...edgeTorches()];
+  // Wall torches burn lower where an explorer stands, so its own colour carries.
+  const yielding = (x: number, z: number) =>
+    Math.min(1, ...stands.map((s) => 0.3 + 0.7 * Math.max(0, (Math.hypot(s.x - x, s.z - z) - 2) / 3.5)));
   const sources: Source[] = burning.map((t) => ({
     x: t.x + t.nx * (t.cell < 0 ? 0.2 : 0.55),
     z: t.z + t.nz * (t.cell < 0 ? 0.2 : 0.55),
     height: 1.7,
     colour: FIRE,
-    power: 1.6,
+    power: 1.6 * yielding(t.x, t.z),
     radius: 6,
   }));
   const flames: Flame[] = burning.map((t) => ({ x: t.x + t.nx * TORCH_OUT, y: (t.cell < 0 ? EDGE_Y : TORCH_Y) + 0.1, z: t.z + t.nz * TORCH_OUT, size: 0.46, colour: FIRE }));
@@ -114,6 +141,8 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
     flames.push({ x: b.x, y: 2.42, z: b.z, size: 1.1, colour: FIRE });
     sources.push({ x: b.x, z: b.z, height: 3.2, colour: FIRE, power: 1.5, radius: 9 });
   }
+
+  flames.push(...candleFlames(plan, (cell) => reveal.cells[cell] === 1));
 
   const figures = IDS.map((id, i) => {
     const figure = createFigure(id, cast);
@@ -123,9 +152,9 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
     return figure;
   });
   const own: Source[] = figures.map((f) => {
-    const colour = new THREE.Color(ROBOT_COLOURS[f.id]);
-    flames.push({ x: f.flame.x, y: f.flame.y, z: f.flame.z, size: 0.36, colour });
-    return { x: f.object.position.x, z: f.object.position.z, height: 2.1, colour, power: 1.25, radius: 5.2 };
+    const fire = fireOf(f.id);
+    flames.push({ x: f.flame.x, y: f.flame.y, z: f.flame.z, size: 0.36 * Math.sqrt(fire.gain), colour: fire.light, core: fire.core });
+    return { x: f.object.position.x, z: f.object.position.z, height: 2.1, colour: fire.light, power: 1.25 * fire.gain, radius: 5.2 };
   });
   stage.scene.add(createFlames(flames));
 
@@ -138,7 +167,7 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
   uniforms.uFlameL.value = flameLight.light;
   uniforms.uFlameF.value = flameLight.from;
 
-  stage.frame(framing(view, figures.map((f) => f.object.position)));
+  stage.frame(framing(view, reveal.cells, figures.map((f) => f.object.position)));
 
   // ---- the page ----
   const hud = document.createElement('div');
@@ -171,7 +200,7 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
   stage.renderer.setAnimationLoop((now: number) => {
     began ??= now;
     uniforms.uTime.value = 3 + (params.has('hold') ? 0 : (now - began) / 1000);
-    stage.render();
+    stage.render(now);
     placeTags();
     if (++frames === 20) Object.assign(window, { done: true });
   });
@@ -184,15 +213,15 @@ export async function startStyle(app: HTMLElement, params: URLSearchParams) {
   });
 }
 
-function framing(view: string, stands: THREE.Vector3[]): View {
-  const box = (x0: number, z0: number, x1: number, z1: number, top = 1.4) =>
-    new THREE.Box3(new THREE.Vector3(x0, 0, z0), new THREE.Vector3(x1, top, z1));
+/** wide: what is known so far; close: three explorers; lit: the reveal, whole board. */
+function framing(view: string, cells: Uint8Array, stands: THREE.Vector3[]): View {
   if (view === 'close') {
-    const near = new THREE.Box3().setFromPoints([stands[0]!, stands[2]!, stands[3]!]).expandByVector(new THREE.Vector3(1.5, 0, 1.0));
-    near.max.y = 2.6;
-    return { box: near, elevation: 42, azimuth: -18, fill: 0.93 };
+    const box = new THREE.Box3().setFromPoints([stands[0]!, stands[2]!, stands[3]!]).expandByVector(new THREE.Vector3(1.5, 0, 1.0));
+    const points = [box.min.x, box.max.x].flatMap((x) => [box.min.z, box.max.z].flatMap((z) => [0, 2.6].map((y) => new THREE.Vector3(x, y, z))));
+    return { points, elevation: 49, azimuth: -16, fill: 0.93 };
   }
-  return { box: box(-COLS / 2 - 1.6, -ROWS / 2 - 1.2, COLS / 2 + 1.6, ROWS / 2 + 1.4), elevation: 58, azimuth: -4, fill: 0.95 };
+  const points = view === 'lit' ? boardPoints() : knownPoints(cells, stands);
+  return { points, elevation: 58, azimuth: -4, fill: view === 'lit' ? 0.95 : 0.975 };
 }
 
 /** Where walls are, blurred, for the shade and grime at their feet. */

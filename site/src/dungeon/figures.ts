@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { ROBOT_COLOURS, ROBOT_NAMES, type RobotId } from '../scene/robots';
 import { dress, uniforms } from './shade';
@@ -52,22 +53,47 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, want: THREE.Vector3) {
   bone.quaternion.copy(parent.invert().multiply(turn.multiply(world)));
 }
 
+/** How an explorer burns. Amber is pushed to gold so it stands apart from the wall torches. */
+export function fireOf(id: RobotId): { light: THREE.Color; core?: THREE.Color; gain: number } {
+  if (id !== 'large') return { light: new THREE.Color(ROBOT_COLOURS[id]), gain: 1 };
+  return { light: new THREE.Color(1.0, 0.72, 0.06), core: new THREE.Color(1.3, 1.2, 0.55), gain: 1.3 };
+}
+
+/** Draws a figure's parts that share a skeleton and material in one call. */
+function weld(model: THREE.Object3D) {
+  const groups = new Map<string, THREE.SkinnedMesh[]>();
+  model.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    const material = o.material as THREE.Material;
+    const shape = Object.keys((o.geometry as THREE.BufferGeometry).attributes).sort().join();
+    const key = [material.uuid, o.skeleton.bones.map((b) => b.uuid).join(), o.bindMatrix.elements.join(), o.matrix.elements.join(), o.parent!.uuid, shape].join('|');
+    groups.set(key, [...(groups.get(key) ?? []), o]);
+  });
+  for (const [first, ...rest] of groups.values()) {
+    if (!first || !rest.length) continue;
+    const merged = mergeGeometries([first, ...rest].map((m) => m.geometry as THREE.BufferGeometry));
+    if (!merged) continue;
+    first.geometry = merged;
+    for (const other of rest) other.removeFromParent();
+  }
+}
+
 /** A circle of the explorer's colour on the floor, readable from the far camera. */
-function ring(colour: THREE.Color) {
+function ring(colour: THREE.Color, gain: number) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(2.3, 2.3).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
-      uniforms: { uColour: { value: colour }, uTime: uniforms.uTime },
+      uniforms: { uColour: { value: colour }, uTime: uniforms.uTime, uGain: { value: gain } },
       vertexShader: `varying vec2 vUv; void main() { vUv = uv - 0.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-uniform vec3 uColour; uniform float uTime; varying vec2 vUv;
+uniform vec3 uColour; uniform float uTime, uGain; varying vec2 vUv;
 void main() {
   float d = length(vUv) * 2.0;
   float a = atan(vUv.y, vUv.x);
-  float outer = smoothstep(0.05, 0.012, abs(d - 0.8));
+  float outer = smoothstep(0.035 + 0.03 * uGain, 0.012, abs(d - 0.8));
   float runes = smoothstep(0.03, 0.0, abs(d - 0.66)) * step(0.45, fract(a * 3.8197 + uTime * 0.15));
   float pool = (1.0 - smoothstep(0.0, 0.85, d)) * 0.08;
-  gl_FragColor = vec4(uColour * (outer * 1.1 + runes * 0.4 + pool), 1.0);
+  gl_FragColor = vec4(uColour * (outer * 1.1 + runes * 0.4 + pool) * uGain, 1.0);
 }`,
       transparent: true,
       depthWrite: false,
@@ -84,13 +110,17 @@ export function createFigure(id: RobotId, cast: Cast): Figure {
   const colour = new THREE.Color(ROBOT_COLOURS[id]);
   const model = clone(entry.model.scene);
   const bones = new Map<string, THREE.Object3D>();
+  const dressed = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   model.traverse((o) => {
     if (!bones.has(o.name)) bones.set(o.name, o);
     if (!(o instanceof THREE.Mesh)) return;
-    o.material = dress((o.material as THREE.MeshStandardMaterial).clone(), { rim: colour.clone().multiplyScalar(0.75), take: [0.75, 0.14] });
+    const source = o.material as THREE.MeshStandardMaterial;
+    if (!dressed.has(source)) dressed.set(source, dress(source.clone(), { rim: colour.clone().multiplyScalar(0.75), take: [0.75, 0.14] }));
+    o.material = dressed.get(source)!;
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false;
   });
+  weld(model);
   const mixer = new THREE.AnimationMixer(model);
   const clip = (name: string) => mixer.clipAction(THREE.AnimationClip.findByName(entry.model.animations, name)!);
 
@@ -99,18 +129,23 @@ export function createFigure(id: RobotId, cast: Cast): Figure {
   sized.scale.setScalar(entry.scale);
 
   const torch = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.03, 0.55, 7), dress(new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.9 })));
-  const cup = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.09, 0.055, 0.12, 8),
-    dress(new THREE.MeshStandardMaterial({ color: 0x35302c, roughness: 0.45, metalness: 0.7 })),
+  const paint = (g: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(hex);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3));
+    return g;
+  };
+  torch.add(
+    new THREE.Mesh(
+      mergeGeometries([paint(new THREE.CylinderGeometry(0.045, 0.03, 0.55, 7), 0x4a3220), paint(new THREE.CylinderGeometry(0.09, 0.055, 0.12, 8).translate(0, 0.3, 0), 0x35302c)])!,
+      dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.3 })),
+    ),
   );
-  cup.position.y = 0.3;
-  torch.add(shaft, cup);
 
   const turned = new THREE.Group();
   turned.add(sized, torch);
   const object = new THREE.Group();
-  object.add(turned, ring(colour));
+  const fire = fireOf(id);
+  object.add(turned, ring(fire.light, fire.gain));
 
   clip(entry.idle).play();
   mixer.update(0);

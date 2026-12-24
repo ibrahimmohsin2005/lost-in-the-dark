@@ -18,6 +18,12 @@ export interface Block {
   z: number;
   /** Turn about the vertical, radians. */
   turn: number;
+  /** Then tipped about its own front-to-back axis: arch stones, fallen blocks. */
+  lean?: number;
+  /** Seen from every side, so it keeps its far face. */
+  solid?: boolean;
+  /** A second cell that must be known too: an arch needs both its jambs. */
+  needs?: number;
   size: [number, number, number];
   variant: number;
   tint: number;
@@ -41,6 +47,15 @@ export interface Prop {
   turn: number;
   scale: number;
   cell: number;
+  /** Height it lies at, when not the floor. */
+  y?: number;
+}
+
+/** A stone arch over a gap `width` cells wide whose west end is cell (c, r). */
+export interface Arch {
+  c: number;
+  r: number;
+  width: number;
 }
 
 export interface Layout {
@@ -55,6 +70,11 @@ export interface Layout {
   bones: Prop[];
   chains: Fixture[];
   grates: Fixture[];
+  arches: Arch[];
+  /** Stone coffins, candle stubs, and a shield and sword left leaning. */
+  tombs: Prop[];
+  candles: Prop[];
+  arms: Prop[];
 }
 
 /** A repeatable stream of 0..1 values. */
@@ -74,7 +94,7 @@ export function layout(maze: Maze): Layout {
   const free = (c: number, r: number) => inside(c, r) && maze.cells[r * COLS + c] === 1;
   const seed = maze.cells.reduce((h, v, i) => (Math.imul(h ^ (v * (i + 1)), 16777619) >>> 0), 2166136261);
   const random = stream(seed);
-  const out: Layout = { blocks: [], caps: [], faces: [], torches: [], banners: [], props: [], pebbles: [], bones: [], chains: [], grates: [] };
+  const out: Layout = { blocks: [], caps: [], faces: [], torches: [], banners: [], props: [], pebbles: [], bones: [], chains: [], grates: [], arches: [], tombs: [], candles: [], arms: [] };
 
   // ---- walls: stones laid along each straight run of face ----
   SIDES.forEach(([nx, nz], side) => {
@@ -150,7 +170,7 @@ export function layout(maze: Maze): Layout {
       const z = r - ROWS / 2 + 0.5 + dz * 0.33;
       const h = WALL_H / COURSES;
       for (let k = 0; k < 4; k++)
-        out.blocks.push({ x, y: h * (k + 0.5), z, turn: (random() - 0.5) * 0.08, size: [0.42, h - 0.02, 0.42], variant: Math.floor(random() * 4), tint: random(), cell: i });
+        out.blocks.push({ x, y: h * (k + 0.5), z, turn: (random() - 0.5) * 0.08, size: [0.42, h - 0.02, 0.42], solid: true, variant: Math.floor(random() * 4), tint: random(), cell: i });
       out.caps.push({ x, y: h * 4 + 0.08, z, turn: (random() - 0.5) * 0.06, size: [0.52, 0.16, 0.52], variant: 0, tint: random(), cell: i });
     }
   }
@@ -172,6 +192,53 @@ export function layout(maze: Maze): Layout {
     out.caps.push({ x: f.x - f.nx * 0.07, y: WALL_H + 0.14, z: f.z - f.nz * 0.07, turn, size: [0.5, 0.3, 0.5], variant: 1, tint: 0.7 + random() * 0.3, cell: f.cell });
   }
 
+  // ---- arches over the mouths of narrow passages ----
+  /** Where a run of floor in row r is exactly this wide, walled at both ends. */
+  const gap = (c: number, r: number, width: number) => {
+    if (free(c - 1, r) || free(c + width, r)) return false;
+    for (let i = 0; i < width; i++) if (!free(c + i, r)) return false;
+    return true;
+  };
+  /** Both sides fall away into wider floor. */
+  const widens = (c: number, r: number, width: number) =>
+    !gap(c, r, width) && Array.from({ length: width }, (_, i) => i).every((i) => free(c + i, r)) && (free(c - 1, r) || free(c + width, r));
+  for (let r = 1; r < ROWS - 1; r++)
+    for (let c = 1; c < COLS - 1; c++)
+      for (const width of [2, 3]) {
+        if (!gap(c, r, width)) continue;
+        const mouth = (widens(c, r - 1, width) && gap(c, r + 1, width)) || (widens(c, r + 1, width) && gap(c, r - 1, width));
+        if (!mouth || out.arches.some((a) => Math.hypot(a.c - c, a.r - r) < 5)) continue;
+        out.arches.push({ c, r, width });
+      }
+  for (const { c, r, width } of out.arches) {
+    const z = r - ROWS / 2 + 0.5;
+    const west = c - COLS / 2;
+    const east = west + width;
+    const left = r * COLS + c - 1;
+    const right = r * COLS + c + width;
+    const put = (x: number, y: number, size: Block['size'], cell: number, lean = 0) =>
+      out.blocks.push({ x, y, z, turn: (random() - 0.5) * 0.03, lean, needs: cell === left ? right : left, solid: true, size, variant: 0, tint: 0.45 + random() * 0.55, cell });
+    const course = 0.37;
+    for (const [x, inward, cell] of [[west, 1, left], [east, -1, right]] as const) {
+      for (let k = 0; k < 4; k++) put(x + inward * 0.03, course * (k + 0.5), [0.3 - (k % 2) * 0.03, course - 0.02, 0.4], cell);
+      put(x + inward * 0.05, course * 4 + 0.07, [0.4, 0.14, 0.5], cell);
+    }
+    // Wedge stones along half an ellipse, springing from the two jambs.
+    const spring = course * 4 + 0.13;
+    const a = width / 2 - 0.02;
+    const b = 0.34 + width * 0.12;
+    const count = width * 4 + 1;
+    for (let k = 0; k < count; k++) {
+      const t = (Math.PI * (k + 0.5)) / count;
+      const x = (west + east) / 2 - a * Math.cos(t);
+      const lean = Math.atan2(b * Math.cos(t), a * Math.sin(t));
+      const step = (Math.PI / count) * Math.hypot(a * Math.sin(t), b * Math.cos(t));
+      const key = k === (count - 1) / 2;
+      put(x, spring + b * Math.sin(t) + (key ? 0.03 : 0), [step + 0.015, key ? 0.34 : 0.23, key ? 0.42 : 0.36], k < count / 2 ? left : right, lean);
+    }
+  }
+  const underArch = (f: Fixture) => out.arches.some((a) => Math.abs(f.z - (a.r - ROWS / 2 + 0.5)) < 1.2 && f.x > a.c - COLS / 2 - 1 && f.x < a.c - COLS / 2 + a.width + 1);
+
   // ---- torches and banners on wall faces, well apart ----
   const shuffled = [...out.faces].map((f) => ({ f, k: random() })).sort((a, b) => a.k - b.k).map((v) => v.f);
   const clear = (list: Fixture[], f: Fixture, gap: number) => list.every((o) => Math.hypot(o.x - f.x, o.z - f.z) >= gap);
@@ -180,9 +247,9 @@ export function layout(maze: Maze): Layout {
     const has = (dx: number, dz: number) => out.faces.some((o) => o.nx === f.nx && o.nz === f.nz && o.x === f.x + dx && o.z === f.z + dz);
     return has(f.nz ? 1 : 0, f.nx ? 1 : 0) && has(f.nz ? -1 : 0, f.nx ? -1 : 0);
   };
-  for (const f of shuffled) if (flat(f) && clear(out.torches, f, 4.4) && clear(piers, f, 0.9)) out.torches.push(f);
+  for (const f of shuffled) if (flat(f) && !underArch(f) && clear(out.torches, f, 4.4) && clear(piers, f, 0.9)) out.torches.push(f);
   for (const f of shuffled)
-    if (f.nz >= 0 && flat(f) && clear(out.torches, f, 2) && clear(piers, f, 0.9) && clear(out.banners, f, 7)) out.banners.push(f);
+    if (f.nz >= 0 && flat(f) && !underArch(f) && clear(out.torches, f, 2) && clear(piers, f, 0.9) && clear(out.banners, f, 7)) out.banners.push(f);
 
   // ---- floor clutter tucked into inward corners, where no explorer can stand ----
   const nooks: Prop[] = [];
@@ -201,7 +268,23 @@ export function layout(maze: Maze): Layout {
   for (const f of shuffled)
     if (flat(f) && clear(out.torches, f, 1.6) && clear(out.banners, f, 1.6) && clear(piers, f, 0.9) && clear(out.chains, f, 7)) out.chains.push(f);
   for (const f of shuffled)
-    if (flat(f) && clear(out.grates, f, 8)) out.grates.push(f);
+    if (flat(f) && !underArch(f) && clear(out.grates, f, 8)) out.grates.push(f);
+
+  // ---- a few things that tell a story, flat against the wall ----
+  const spare = shuffled.filter((f) => flat(f) && !underArch(f) && clear(out.torches, f, 1.5) && clear(out.banners, f, 1.5) && clear(out.chains, f, 1.5) && clear(piers, f, 1.1));
+  const against = (f: Fixture, off: number): Prop => ({ kind: 'rocks', x: f.x + f.nx * off, z: f.z + f.nz * off, turn: Math.atan2(f.nx, f.nz), scale: 1, cell: f.cell });
+  const used: Fixture[] = [];
+  const take = (list: Prop[], most: number, off: number, gapOwn: number, facing: (f: Fixture) => boolean) => {
+    for (const f of spare) {
+      if (list.length >= most) break;
+      if (!facing(f) || !clear(used, f, gapOwn) || !out.props.every((p) => Math.hypot(p.x - f.x, p.z - f.z) > 1)) continue;
+      used.push(f);
+      list.push(against(f, off));
+    }
+  };
+  take(out.tombs, 4, 0.21, 5, (f) => f.nz >= 0);
+  take(out.arms, 5, 0.1, 4, (f) => f.nz >= 0);
+  take(out.candles, 8, 0.15, 3.5, () => true);
   for (const f of shuffled.slice().reverse()) {
     if (!out.bones.every((o) => Math.hypot(o.x - f.x, o.z - f.z) >= 5.5)) continue;
     const slide = random() - 0.5;
