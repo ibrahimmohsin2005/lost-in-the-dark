@@ -200,14 +200,16 @@ def paint(g, ao, baked_normal):
             if not paint_:
                 col = mix(col, col * 1.7 + 0.02, wear * step(0.4, 0.8, noise(p, 120, 8)) * 0.6)
         elif name == 'plume':
-            barb = 0.5 + 0.5 * np.sin((m[:, 1] + np.abs(loc[:, 0] - 0.5) * 0.07) * 900)
-            quill = step(0.09, 0.03, np.abs(loc[:, 0] - 0.5))
-            col = mix(np.tile(ACCENT * 0.30, (n, 1)), ACCENT, step(0.0, 0.75, loc[:, 1]))
-            col = mix(col, rgb(205, 248, 255), step(0.72, 1.0, loc[:, 1]) * 0.6)
-            col *= (0.84 + 0.16 * barb)[:, None] * (0.8 + 0.4 * mid)[:, None]
-            col = mix(col, rgb(220, 250, 255), quill * 0.5)
-            r[:] = 0.75
-            h = 0.00025 * barb + 0.0007 * quill
+            side = np.abs(loc[:, 0] - 0.5)
+            barb = 0.5 + 0.5 * np.sin((m[:, 1] - side * 0.13) * 620 + fbm(p, 60, 24) * 7)    # slanting barbs
+            gap = step(0.30, 0.02, barb) * step(0.10, 0.28, side)
+            quill = step(0.055, 0.015, side)
+            col = mix(np.tile(ACCENT * 0.22, (n, 1)), ACCENT * 0.92, step(0.0, 0.8, loc[:, 1]))
+            col = mix(col, rgb(196, 244, 255), step(0.74, 1.0, loc[:, 1]) * 0.5)
+            col *= (0.76 + 0.28 * barb)[:, None] * (0.75 + 0.5 * mid)[:, None] * (1 - 0.55 * gap)[:, None]
+            col = mix(col, rgb(214, 244, 250), quill * 0.55)
+            r[:] = 0.82
+            h = 0.0007 * barb + 0.0009 * quill
         elif name == 'leather':
             col[:] = rgb(74, 46, 28)
             col *= (0.6 + 0.8 * big)[:, None]

@@ -52,15 +52,19 @@ def _foot(phase):
 
 def walk(t):
     """t in 0..1 over one second, in place. Left heel strikes at 0."""
-    bob = -0.060 + 0.024 * -math.cos(2 * TAU * (t - 0.05))
-    sway = 0.022 * math.sin(TAU * (t + 0.02))
+    # the armour lands: a quick drop just after each heel strike, a slower push back up
+    land = max(0.0, math.cos(2 * TAU * (t - 0.10))) ** 3
+    bob = -0.056 + 0.018 * -math.cos(2 * TAU * (t - 0.08)) - 0.022 * land
+    sway = 0.036 * math.sin(TAU * (t + 0.02))
+    jolt = max(0.0, math.cos(2 * TAU * (t - 0.17))) ** 3     # the upper body follows a moment later
     c, s = math.cos(TAU * t), math.sin(TAU * t)
     p = compose(guard(), {
-        'hips': (rz(-4 * c) @ ry(-2.5 * s), V((sway, 0, bob))), 'spine': (rx(5) @ ry(1.5 * s), STILL),
-        'chest': (rz(7 * c) @ ry(1.2 * s), V((0, 0, 0.006 * math.cos(2 * TAU * (t - 0.14))))),
-        'neck': (rz(-2 * c), STILL), 'head': (rz(-2 * c) @ rx(-3 + 1.5 * math.cos(2 * TAU * (t - 0.18))), STILL),
-        'upperarm.R': (rx(-5 * c), STILL), 'forearm.R': (rx(2.5 * math.cos(2 * TAU * (t - 0.2))), STILL),
-        'upperarm.L': (rx(10 * c), STILL), 'forearm.L': (rx(3 * c), STILL)})
+        'hips': (rz(-5 * c) @ ry(-4.0 * s), V((sway, 0, bob))), 'spine': (rx(6.5 + 2.5 * jolt) @ ry(2.6 * s), STILL),
+        'chest': (rz(8 * c) @ ry(2.2 * s) @ rx(1.5 * jolt), V((0, 0, -0.008 * jolt))),
+        'neck': (rz(-2 * c) @ ry(-0.8 * s), STILL), 'head': (rz(-2.5 * c) @ ry(-1.2 * s) @ rx(-4 + 3.5 * jolt), STILL),
+        'shoulder.L': (ry(2.5 * jolt), STILL), 'shoulder.R': (ry(-2.5 * jolt), STILL),
+        'upperarm.R': (rx(-5 * c + 3 * jolt), STILL), 'forearm.R': (rx(5 * jolt - 1.5), STILL),
+        'upperarm.L': (rx(10 * c + 3 * jolt), STILL), 'forearm.L': (rx(3 * c + 6 * jolt), STILL)})
     for side, sgn, ph in (('L', 1, t % 1), ('R', -1, (t + 0.5) % 1)):
         y, z, pitch = _foot(ph)
         t1 = rig.leg_ik(p, side, (y, z), pitch)
