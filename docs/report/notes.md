@@ -36,7 +36,7 @@ The same, but the unseen spot of a smashed wall counts against the explorer.
 - HDPlanner was trained with a 100 px sensor, so the shared 80 px range handicaps it. At 100 px its distance is level with Large-Scale's.
 
 ### Must be said beside the numbers
-- **Explorers did not meet equally many changes.** Large-Scale takes shorter steps, so more decisions, so it met more changes (drop: 4.1 due per race against ARiADNE's 3.4). The reviewer re-raced Large-Scale with only the changes ARiADNE met: drop 263 of 300 finished (261 as published, ARiADNE 293), so the headline stands. Under the STRICT count its smash result rises from 180 to 207 (ARiADNE 203), so the strict smash and "both" gaps against Large-Scale say nothing about the explorers. Do not rank by them.
+- **Explorers did not meet equally many changes.** Large-Scale takes shorter steps, so more decisions, so it met more changes (drop: 4.1 due per race against ARiADNE's 3.4). Re-raced on all 300 mazes with only the changes ARiADNE met, it finishes 263 with drops (261 as published, ARiADNE 293: -10.0 points, 95% interval -13.7 to -6.7) and 285 with both (284, ARiADNE 298: -4.3, -7.0 to -2.0), so the headline stands. Under the STRICT count its smash result rises from 180 to 207 (ARiADNE 203) and both from 230 to 244 (245), so those strict gaps say nothing about the explorers. Do not rank by them. The same check was not made for HDPlanner.
 - The main count was added AFTER the first results were seen, because nearly all strict misses after smashes were only the smashed wall's own unseen spot. Both counts are published.
 - Many differences were tested without correcting for it, so borderline ones may be chance.
 - Paper page numbers in the claims come from the arXiv PDFs, not the IEEE pages.
@@ -44,12 +44,19 @@ The same, but the unseen spot of a smashed wall counts against the explorer.
 
 Details: `task-14-report.md` in `.superpowers/sdd/2026-12-24-lost-in-the-dark/` (not in git).
 
-## 2. Why explorers rarely use a path we clear into ground they already know
+## 2. Why explorers often don't use a path we clear into ground they already know
 Asked for by the user, for the report and every other document.
 
 Their goal is to map unseen ground, not to reach an exit, so they head for the edge between seen and unseen ground. If both sides of a new opening are already mapped, it shows nothing new and there is no reason to go. It may still serve as a shortcut. If it opens onto unseen ground, it creates a new edge and can attract them, once they have seen the opening or been told of it, and if the edge is big enough for the model to count.
 
-Measured: 49 changed races, 111 explorer runs, openings between known areas. They walked through the opening in 7 of 111 without being told of it and 6 of 111 when told. (Measured on live-site races during development, not on the 300 test mazes; the raw records were not kept, so re-measure before making it a headline.)
+Measured twice, on live-site races, not on the 300 test mazes. The two runs defined a case somewhat differently, and neither kept its raw records:
+
+| | Walked through the opening, not told of it | Told of it |
+|---|---|---|
+| First run | 7 of 111 | 6 of 111 |
+| Second run | 34 of 135 | 25 of 135 |
+
+What both support: most of the time they do not walk through it, and telling them does not make them go more often. How often they do is NOT settled (about 1 in 16 or 1 in 4), so quote no single figure and do not write "never" or "ignore". Measure it properly before making it a headline.
 
 ## 3. We trained our own explorer, and why it did or didn't help
 Asked for by the user. To be filled in when the Colab result is back.
