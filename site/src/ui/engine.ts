@@ -107,6 +107,13 @@ export function createEngine() {
       if (spoiled || RACERS.every((id) => models.get(id)!.state === 'failed')) boot();
     },
     restart: boot,
+    /** For good: the worker goes, and nothing more is heard. */
+    close() {
+      clearTimeout(quiet);
+      listener = undefined;
+      worker?.terminate();
+      worker = null;
+    },
     /** Fetches again, quietly, any model that failed, for the next race. */
     retry() {
       if (spoiled) return;

@@ -28,12 +28,12 @@ const fits = (page: Page) =>
 test('the gallery leads to the findings, and Back returns', async ({ page }) => {
   const errors = watch(page);
   const outside: string[] = [];
-  page.on('request', (r) => !/^(http:\/\/localhost:5199|data:|blob:)/.test(r.url()) && outside.push(r.url()));
+  page.on('request', (r) => !/^(http:\/\/localhost:\d+|data:|blob:)/.test(r.url()) && outside.push(r.url()));
   await page.goto('/');
   await button(page, 'Test results').click();
   await expect(page.getByTestId('headline')).toContainText('walls were dropped');
   await expect(page.getByTestId('cleared-path')).toContainText("Why don't they run to a path we just cleared?");
-  await expect(page.getByTestId('cleared-path')).toContainText('rarely use');
+  await expect(page.getByTestId('cleared-path')).toContainText('often don’t use');
   await expect(page.getByTestId('findings')).toContainText('same mazes, starts and planned changes');
   await expect(page.getByTestId('exposure')).toContainText('timed by decision number');
   await expect(page.getByTestId('findings')).not.toContainText('same changes for every explorer');
@@ -59,8 +59,8 @@ test('headline, charts and table follow the file, and a new row appears by itsel
   drop.distance.mean = 4000;
   // Large-Scale now clearly ahead of the others.
   for (const pair of data.pairs.mapped.drop) {
-    if (pair.a === 'large') Object.assign(pair.explored, { diff: 0.2, clear: true });
-    if (pair.b === 'large') Object.assign(pair.explored, { diff: -0.2, clear: true });
+    if (pair.a === 'large') Object.assign(pair.explored, { diff: 0.2, clear: true, supported: true });
+    if (pair.b === 'large') Object.assign(pair.explored, { diff: -0.2, clear: true, supported: true });
   }
   const added = structuredClone(data.robots.large);
   delete added.name;
@@ -134,6 +134,38 @@ test('decision times are measured here with the real networks', async ({ page })
   await expect(page.getByTestId('timing-status')).toContainText('Measured on this computer');
   await expect(button(page, 'Measure on this PC')).toBeEnabled();
   expect(errors).toEqual([]);
+});
+
+test('a measurement that runs out of time calls the worker off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const sent: string[] = ((window as any).sent = []);
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: any, ...rest: any[]) {
+      sent.push(message.type);
+      return (post as any).call(this, message, ...rest);
+    };
+  });
+  await page.clock.install();
+  await page.goto('/#findings');
+  await button(page, 'Measure on this PC').click();
+  await expect(page.getByTestId('timing-status')).toContainText('Measuring', { timeout: 60_000 });
+  await page.clock.runFor(130_000);
+  await expect(page.getByTestId('timing-status')).toContainText('did not finish');
+  expect(await page.evaluate(() => (window as any).sent)).toContain('stop');
+  await expect(button(page, 'Measure on this PC')).toBeEnabled();
+});
+
+test('an explorer that could not be measured is named', async ({ page }) => {
+  await page.route('**/models/large.onnx', (route) => route.fulfill({ status: 404, body: 'no' }));
+  const data = published();
+  data.robots.ours = { ...structuredClone(data.robots.large), modelSha256: 'ours', name: 'Ours' };
+  await serve(page, data);
+  await page.goto('/#findings');
+  await button(page, 'Measure on this PC').click();
+  await expect(page.getByTestId('timing-status')).toContainText('Measured on this computer', { timeout: 80_000 });
+  await expect(page.getByTestId('timing-status')).toContainText("Not measured: Large-Scale (couldn't load), Ours (not in the race)");
+  await expect(page.getByTestId('here-large')).toHaveText("couldn't load");
+  await expect(page.getByTestId('here-ours')).toHaveText('not in the race');
 });
 
 test('a race result leads to the findings', async ({ page }) => {

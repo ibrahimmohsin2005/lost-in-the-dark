@@ -23,6 +23,12 @@ export function modelsSection(report: Report, rows: readonly Row[], engine: () =
   let giveUp: ReturnType<typeof setTimeout> | undefined;
   let phase: 'idle' | 'loading' | 'timing' = 'idle';
 
+  /** Why an explorer has no figure here. */
+  const missed = new Map<string, string>();
+  const miss = (id: string, why: string) => {
+    missed.set(id, why);
+    here.get(id)!.textContent = why;
+  };
   const finish = (words: string) => {
     phase = 'idle';
     clearTimeout(giveUp);
@@ -34,6 +40,8 @@ export function modelsSection(report: Report, rows: readonly Row[], engine: () =
     if (!ready.length) return finish("The explorers' networks couldn't load. Check the connection and try again.");
     phase = 'timing';
     waiting = new Set(ready);
+    const racing: readonly string[] = RACERS;
+    for (const r of own) if (!waiting.has(r.id)) miss(r.id, racing.includes(r.id) ? "couldn't load" : 'not in the race');
     for (const id of ready) here.get(id)!.textContent = 'measuring…';
     status.textContent = 'Measuring on this computer: the real networks are making decisions…';
     used!.post({ type: 'time', code: data.code, decisions: DECISIONS });
@@ -46,16 +54,24 @@ export function modelsSection(report: Report, rows: readonly Row[], engine: () =
   const hear = (message: FromWorker) => {
     if (message.type !== 'timed') return step();
     if (phase !== 'timing' || !waiting.delete(message.robot)) return;
-    here.get(message.robot)!.textContent = message.ms === null ? "couldn't measure" : `${message.ms.toFixed(1)} ms`;
-    if (!waiting.size) finish(`Measured on this computer: the middle of ${DECISIONS} or so decisions each.`);
+    if (message.ms === null) miss(message.robot, "couldn't measure");
+    else here.get(message.robot)!.textContent = `${message.ms.toFixed(1)} ms`;
+    if (waiting.size) return;
+    const without = own.flatMap((r) => (missed.has(r.id) ? [`${r.name} (${missed.get(r.id)})`] : []));
+    finish(
+      `Measured on this computer: the middle of ${DECISIONS} or so decisions each.` + (without.length ? ` Not measured: ${without.join(', ')}.` : ''),
+    );
   };
   const measure = button('Measure on this PC', 'btn big gold', () => {
     measure.disabled = true;
+    missed.clear();
+    for (const cell of here.values()) cell.textContent = '—';
     used = engine();
     used.refresh();
     used.listen(hear);
     phase = 'loading';
     giveUp = setTimeout(() => {
+      used!.post({ type: 'stop' }); // or the worker goes on measuring
       for (const id of waiting) here.get(id)!.textContent = '—';
       finish('The measurement did not finish.');
     }, GIVE_UP_MS);
@@ -90,9 +106,8 @@ export function modelsSection(report: Report, rows: readonly Row[], engine: () =
     el(
       'p',
       {},
-      `The lab laptop's figure comes from a different computer and program${report.meta.machine ? ` (${report.meta.machine})` : ''}. Do not rank explorers by it: a few milliseconds either way depends on the machine.`,
+      `The lab laptop's figure was measured with a different program${report.meta.machine ? ` (${report.meta.machine})` : ''}. ${report.meta.decisionNote ?? 'Do not rank explorers by it: a few milliseconds either way depends on the machine.'}`,
     ),
-    ...(report.meta.decisionNote ? [el('p', { class: 'small' }, report.meta.decisionNote)] : []),
     el('div', { class: 'measure' }, measure, status),
   );
   return {

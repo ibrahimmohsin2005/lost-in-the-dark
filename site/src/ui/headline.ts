@@ -34,39 +34,86 @@ export function headline(report: Report, rows: readonly Row[], rule = report.met
   if (!rankable(rule, condition) || !main.every(got) || !main.length) return plain('How the explorers did, maze by maze');
   if (main.length === 1) return plain(`Only ${main[0]!.name} was measured, so there is nothing to compare it with`);
 
-  /** The one with the best mean, those not clearly worse than it, and the rest. */
+  /**
+   * The one with the best mean, those not clearly worse than it (`top`) and the
+   * rest. Every sentence is checked against the pairs it speaks of, not only
+   * against the best.
+   */
   const split = (what: 'explored' | 'distance', score: (r: Row) => number | null) => {
     if (main.some((r) => score(r) === null)) return null;
+    // Above zero where `x` is clearly better than `y`: a walk is good when short.
+    const lead = (x: Row, y: Row) => (between(pairs ?? [], x.id, y.id, what) ?? 0) * (what === 'explored' ? 1 : -1);
+    if (main.some((x, i) => main.slice(i + 1).some((y) => between(pairs ?? [], x.id, y.id, what) === null))) return null;
     const best = [...main].sort((a, b) => score(b)! - score(a)!)[0]!;
-    const top = [best];
-    const behind: Row[] = [];
-    for (const r of main) {
-      if (r === best) continue;
-      const d = between(pairs ?? [], best.id, r.id, what);
-      if (d === null) return null;
-      // `score` rises with what is good; a walk is good when short.
-      ((what === 'explored' ? d > 0 : d < 0) ? behind : top).push(r);
-    }
-    return { top: main.filter((r) => top.includes(r)).map((r) => r.name), behind: behind.map((r) => r.name) };
+    const behind = main.filter((r) => r !== best && lead(best, r) > 0);
+    const top = main.filter((r) => !behind.includes(r));
+    const ahead = top.every((t) => behind.every((b) => score(t)! >= score(b)!));
+    const names = (of: readonly Row[]) => of.map((r) => r.name);
+    return {
+      best: best.name,
+      top: names(top),
+      behind: names(behind),
+      others: names(top.filter((r) => r !== best)),
+      /** No pair anywhere is clear. */
+      allLevel: main.every((x) => main.every((y) => x === y || lead(x, y) === 0)),
+      /** No pair inside the top is clear, and none of them has a worse mean than one behind. */
+      level: ahead && top.every((x) => top.every((y) => x === y || lead(x, y) === 0)),
+      ahead,
+      /** Each of the top is clearly better than each of those behind. */
+      overAll: top.every((t) => behind.every((b) => lead(t, b) > 0)),
+    };
   };
 
   const when = condition === 'drop' ? 'When walls were dropped mid-race' : 'With the walls changed mid-race';
   const finished = split('explored', (r) => got(r)!.explored.share);
   if (!finished) return plain('How the explorers did, maze by maze');
-  const { top, behind } = finished;
+  const { best, top, behind } = finished;
+  const together = top.length === 2 ? 'level with each other' : 'level with one another';
+  const leaders = finished.level
+    ? `${list(top)} finished the most mazes, ${together}`
+    : finished.ahead
+      ? `${list(top)} finished the most mazes, with no clear gap to the best`
+      : `${best} finished the most mazes, with no clear lead over ${list(finished.others)}`;
   const title = !behind.length
-    ? `${when}, no explorer finished clearly more mazes than the others`
+    ? `${when}, no explorer finished clearly ${finished.allLevel ? 'more mazes than another' : 'fewer mazes than the best'}`
     : top.length === 1
-      ? `${when}, ${top[0]} finished the most mazes, clearly more than the others`
-      : `${when}, ${list(top)} finished the most mazes, ${top.length === 2 ? 'level with each other' : 'with no clear gap to the best'}; ${list(behind)} finished clearly fewer`;
+      ? `${when}, ${best} finished the most mazes, clearly more than the others`
+      : `${when}, ${leaders}; ${list(behind)} finished clearly fewer${finished.overAll ? '' : ` than ${best}`}`;
 
   const walk = split('distance', (r) => (got(r)!.distance.mean === null ? null : -got(r)!.distance.mean!));
   if (!walk) return plain(title);
   const turn = walk.top.some((name) => behind.includes(name)) ? 'But on' : 'On';
+  const shortest = `${turn} the mazes they all finished, `;
   const more = !walk.behind.length
-    ? 'On the mazes they all finished, their walks were level: no clear difference in length.'
+    ? `On the mazes they all finished, ${walk.allLevel ? 'their walks were level: no clear difference in length' : 'no explorer walked clearly further than the shortest'}.`
     : walk.top.length === 1
-      ? `${turn} the mazes they all finished, ${walk.top[0]} walked the shortest routes.`
-      : `${turn} the mazes they all finished, ${list(walk.top)} walked the shortest routes, level with each other.`;
+      ? `${shortest}${walk.best} walked the shortest routes.`
+      : walk.level
+        ? `${shortest}${list(walk.top)} walked the shortest routes, ${walk.top.length === 2 ? 'level with each other' : 'level with one another'}.`
+        : `${shortest}${walk.best} walked the shortest routes, with no clear lead over ${list(walk.others)}.`;
   return { title, more };
+}
+
+/**
+ * Why Large-Scale leaves so many mazes unfinished when walls drop, offered only
+ * where the pairs and counts bear it out: it finished clearly fewer than
+ * ARiADNE, giving up is most of its unfinished mazes, its minimum is the higher
+ * one and, if the lowered setting was raced, that finished clearly more.
+ */
+export function likelyReason(report: Report, rows: readonly Row[]) {
+  const rule = report.meta.mainRule;
+  const large = rows.find((r) => r.id === 'large');
+  const other = rows.find((r) => r.id === 'ariadne');
+  const min = large?.robot.minUtility;
+  const theirs = other?.robot.minUtility;
+  if (!large || !other || typeof min !== 'number' || typeof theirs !== 'number' || min <= theirs) return null;
+  const pairs = report.pairs[rule]?.drop ?? [];
+  const got = conditionsOf(large.robot, rule).drop;
+  if (!got || !(between(pairs, other.id, large.id, 'explored')! > 0)) return null;
+  const unfinished = got.n - got.explored.count;
+  const stopped = got.stopped.count;
+  if (!(stopped * 2 > unfinished)) return null;
+  const variant = rows.find((r) => r.variant && r.base === 'large' && (r.robot.minUtility ?? min) < min);
+  if (variant && !(between(pairs, variant.id, large.id, 'explored')! > 0)) return null;
+  return { large, other, min, theirs, stopped, unfinished, variant };
 }

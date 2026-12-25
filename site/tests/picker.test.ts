@@ -33,6 +33,22 @@ describe('the marker under a resting pointer', () => {
     expect([after.c, after.r]).not.toEqual([before.c, before.r]);
   });
 
+  test('appears when the camera brings the board under a pointer that was off it', () => {
+    const { canvas, camera, stage } = fakeStage();
+    camera.position.set(200, 40, 20);
+    camera.lookAt(200, 0, 0);
+    const picker = createPicker(stage, () => 'drop', () => {}, () => false);
+    canvas.dispatchEvent(pointer('pointermove', 400, 300));
+    expect(picker.marker().shown).toBe(false);
+    camera.position.set(0, 40, 20);
+    camera.lookAt(0, 0, 0);
+    picker.update();
+    expect(picker.marker().shown).toBe(true);
+    canvas.dispatchEvent(pointer('pointerleave', 400, 300));
+    picker.update();
+    expect(picker.marker().shown).toBe(false);
+  });
+
   test('stays away after a press until the pointer moves', () => {
     const { canvas, stage } = fakeStage();
     const picker = createPicker(stage, () => 'drop', () => {}, () => false);

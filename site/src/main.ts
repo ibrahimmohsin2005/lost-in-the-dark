@@ -41,12 +41,16 @@ if (stage) {
 }
 
 function watchContext() {
-  let lost: HTMLElement | undefined;
+  let lost: ReturnType<typeof createNotice> | undefined;
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault(); // without this the context never returns
-    app.append((lost ??= createNotice('The 3D view stopped. Waiting for it to come back…')));
+    lost ??= createNotice('The 3D view stopped. Waiting for it to come back…');
+    app.append(lost);
   });
-  canvas.addEventListener('webglcontextrestored', () => lost?.remove());
+  canvas.addEventListener('webglcontextrestored', () => {
+    lost?.dispose(); // and with it any worker it started
+    lost = undefined;
+  });
 }
 
 async function start(stage: Stage) {

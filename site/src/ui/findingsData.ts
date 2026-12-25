@@ -27,8 +27,10 @@ export interface Condition {
 export interface Difference {
   diff: number | null;
   clear: boolean;
-  /** False where the exposure-matched check does not bear the difference out (R36). */
-  supported?: boolean;
+  /** False where the matched check does not bear the difference out, or there is none to go by (R36). */
+  supported?: boolean | null;
+  /** False where one of the two was not raced again; the file then decides `clear`. */
+  checked?: boolean;
 }
 
 export interface Pair {

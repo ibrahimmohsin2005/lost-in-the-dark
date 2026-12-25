@@ -78,18 +78,22 @@ export function createPicker(
     if (!at) return;
     choose(kind, at.c, at.r);
     // Out of the way, so what happens there is seen; it returns when the pointer moves.
+    pointer = null;
     cursor.visible = false;
   };
-  const leave = () => void (cursor.visible = false);
+  const leave = () => {
+    pointer = null;
+    cursor.visible = false;
+  };
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('pointerleave', leave);
 
   return {
-    hide: leave,
+    hide: () => void (cursor.visible = false),
     /** Every frame, after the camera has moved. */
     update() {
-      if (cursor.visible) place();
+      if (pointer) place();
     },
     marker: () => ({ shown: cursor.visible, grey, c: over?.c, r: over?.r }),
     /** Where the middle of the block with top-left cell (c, r) is on the page. */

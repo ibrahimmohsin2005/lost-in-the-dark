@@ -15,6 +15,10 @@ export default defineConfig({
   define: { __SIZES__: JSON.stringify(sizes) },
   // Relative URLs, so the site also works when hosted under a sub-path.
   base: './',
+  // Under the browser tests nothing may reload the page: Vite reloads it for any
+  // change to a module, and for a dependency it first meets in the worker.
+  server: process.env.E2E ? { watch: null, hmr: false } : {},
+  optimizeDeps: { include: ['onnxruntime-web/wasm'] },
   // onnxruntime-web's WASM is served from public/ort; without this the build
   // ships a second copy of it in assets/.
   resolve: { conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions] },

@@ -15,8 +15,12 @@ test('a lost graphics context shows a message, then the picture comes back', asy
     window.lose.loseContext();
   });
   await expect(page.locator('#findings')).toBeVisible();
+  // Timing from the overlay starts a worker of its own, which must go when the picture returns.
+  await page.getByRole('button', { name: 'Measure on this PC' }).click();
+  await expect.poll(() => page.workers().length).toBe(1);
   await page.evaluate(() => window.lose.restoreContext());
   await expect(page.locator('.notice')).toHaveCount(0);
+  await expect.poll(() => page.workers().length).toBe(0);
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => window.info().calls)).toBeGreaterThan(20);
   const after = await page.screenshot({ path: info.outputPath('restored.png') });

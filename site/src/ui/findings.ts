@@ -9,7 +9,7 @@ import { conditionName, distanceChart, finishedChart, pct, walked, wear } from '
 import { conditionsOf, matchedOf, parseReport, rowsOf, type Report, type Row } from './findingsData';
 import { modelsSection } from './findingsModels';
 import { papersSection } from './findingsPapers';
-import { headline, list, rankable } from './headline';
+import { headline, likelyReason, list, rankable } from './headline';
 import { textures } from './textures';
 import './ui.css';
 import './findings.css';
@@ -21,6 +21,12 @@ export interface FindingsOptions {
 }
 
 const RULE_NAMES: Record<string, string> = { mapped: 'Main count', strict: 'Strict count' };
+/** meta.rules in plain words. */
+const FINISHED = '“Finished” means that hardly any floor, about one square’s worth, is still unseen in the largest area that can be reached from the start; ground walled off from it is not asked for.';
+const RULE_WORDS: Record<string, string> = {
+  mapped: `${FINISHED} Where a wall was smashed and the explorer never saw the spot, that spot does not count.`,
+  strict: `${FINISHED} The spot where a wall was smashed counts like any other floor.`,
+};
 const changed = (report: Report) => report.meta.conditions.filter((c) => c !== 'unchanged');
 
 /** How many changes each explorer's races met, under one condition. */
@@ -53,12 +59,20 @@ function matched(report: Report, rows: readonly Row[]) {
   const rule = report.meta.mainRule;
   const conditions = changed(report).filter((c) => rows.some((r) => matchedOf(report, rule, c, r.id)));
   if (!conditions.length) return [];
+  const listed = rows.filter((r) => conditions.some((c) => matchedOf(report, rule, c, r.id)));
+  const again = listed.filter((r) => r.id !== 'ariadne').map((r) => r.name);
+  const not = rows.filter((r) => !listed.includes(r)).map((r) => r.name);
   return [
     el(
       'section',
       { class: 'card-sheet matched', 'data-testid': 'matched' },
       el('h2', {}, 'A check: the same number of changes'),
-      el('p', {}, 'The others raced again with only the changes ARiADNE had met on the same maze. Mazes finished in this check, with the published figure beside each.'),
+      el(
+        'p',
+        {},
+        `${list(again)} raced again with only the changes ARiADNE had met on the same maze. Mazes finished in this check, with the published figure beside each.` +
+          (not.length ? ` Not raced again this way, so differences involving them are unchecked: ${list(not)}.` : ''),
+      ),
       el(
         'div',
         { class: 'scroll-x' },
@@ -69,7 +83,7 @@ function matched(report: Report, rows: readonly Row[]) {
           el(
             'tbody',
             {},
-            ...rows.map((r) =>
+            ...listed.map((r) =>
               wear(
                 el(
                   'tr',
@@ -91,23 +105,16 @@ function matched(report: Report, rows: readonly Row[]) {
   ];
 }
 
-/** Why the last in the finishing may be so, said only when the settings bear it out. */
-function likelyReason(report: Report, rows: readonly Row[]) {
-  const large = rows.find((r) => r.id === 'large');
-  const other = rows.find((r) => r.id === 'ariadne');
-  const min = large?.robot.minUtility;
-  const theirs = other?.robot.minUtility;
-  if (!large || !other || typeof min !== 'number' || typeof theirs !== 'number' || min <= theirs) return [];
-  const rule = report.meta.mainRule;
-  const share = (r: Row) => conditionsOf(r.robot, rule).drop?.explored.share;
-  if (!(share(large)! < share(other)!)) return [];
-  const variant = rows.find((r) => r.variant && r.base === 'large' && (r.robot.minUtility ?? min) < min);
+function reason(report: Report, rows: readonly Row[]) {
+  const why = likelyReason(report, rows);
+  if (!why) return [];
+  const { large, other, min, theirs, stopped, unfinished, variant } = why;
   return [
     el(
       'p',
-      { class: 'reason' },
-      `A likely reason ${large.name} gives up after a wall drops: it passes over any spot that would show it fewer than ${min} new points on the edge of the unseen (${other.name}: ${theirs}), and dropped walls leave small unseen corners.`,
-      ...(variant ? [` The row “${variant.name}” is the same network with that setting lowered.`] : []),
+      { class: 'reason', 'data-testid': 'reason' },
+      `A likely reason for most of ${large.name}'s unfinished mazes with walls dropped (it gave up in ${stopped} of ${unfinished}): it passes over any spot that would show it fewer than ${min} new points on the edge of the unseen (${other.name}: ${theirs}), and dropped walls leave small unseen corners.`,
+      ...(variant ? [` With that setting lowered (the row “${variant.name}”), the same network finished clearly more.`] : []),
     ),
   ];
 }
@@ -118,7 +125,7 @@ function cleared() {
     { class: 'card-sheet question', 'data-testid': 'cleared-path' },
     el('h2', {}, "Why don't they run to a path we just cleared?"),
     el('p', {}, 'Their goal is to map unseen ground, not to reach an exit, so they head for the edge between what they have seen and what they have not.'),
-    el('p', {}, 'If both sides of a new opening are already mapped, it shows them nothing new and there is no reason to go. It may still serve as a shortcut, but they rarely use it.'),
+    el('p', {}, 'If both sides of a new opening are already mapped, it shows them nothing new and there is no reason to go. It may still serve as a shortcut, but they often don’t use it.'),
     el('p', {}, 'If it opens onto unseen ground, it makes a new edge and can draw them in, once they have seen the opening or been told of it, and if the edge is big enough for the model to count.'),
   );
 }
@@ -136,7 +143,7 @@ function fullTable(report: Report, rows: readonly Row[]) {
   ];
   function show(rule: string) {
     buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(ordered[i] === rule)));
-    note.textContent = `Exactly, for “finished”: ${rules[rule]}.`;
+    note.textContent = RULE_WORDS[rule] ?? `Exactly, for “finished”: ${rules[rule]}.`;
     const head = ['Walls', 'Explorer', 'Finished (95% interval)', 'Gave up', 'Trapped', 'Stuck', 'Out of moves', 'Squares walked', 'Mazes compared', 'Changes met'];
     holder.replaceChildren(
       el(
@@ -224,7 +231,7 @@ function render(report: Report, engine: () => Engine) {
       exposure(report, rows),
     ),
     finishedChart(report, rows),
-    ...likelyReason(report, rows),
+    ...reason(report, rows),
     ...matched(report, rows),
     distanceChart(report, rows),
     cleared(),
@@ -239,6 +246,7 @@ function render(report: Report, engine: () => Engine) {
 
 export function createFindings(options: FindingsOptions = {}) {
   textures();
+  // Made only if the timing is asked for, and closed with the page.
   let own: Engine | undefined;
   const engine = options.engine ?? (() => (own ??= createEngine()));
   const body = el('div', { class: 'find-body' }, el('p', { class: 'find-wait' }, 'Reading the results…'));
@@ -274,6 +282,8 @@ export function createFindings(options: FindingsOptions = {}) {
     dispose() {
       gone = true;
       dispose();
+      own?.close();
+      own = undefined;
       element.remove();
     },
   };

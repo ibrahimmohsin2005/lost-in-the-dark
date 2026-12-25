@@ -24,7 +24,7 @@ export const PAPERS = [
     title: 'HDPlanner',
     venue: 'RA-L 2025',
     url: 'https://ieeexplore.ieee.org/document/10767278/',
-    text: 'It decides in two layers: first it picks a promising area to make for, then the steps that lead there. The paper uses it both for exploring and for finding the way to a goal.',
+    text: 'It decides in two layers: one part of the network picks a promising unexplored area to make for, another picks the next step towards it. The paper uses it both for exploring and for finding the way to a goal.',
   },
 ] as const;
 
@@ -42,8 +42,10 @@ function figure(c: Claim): string {
 function ours(c: Claim, report: Report): string | null {
   const robot = report.robots[c.explorer];
   if (!robot || c.unit !== 'px' || c.comparable === false || Array.isArray(c.value)) return null;
-  const mean = conditionsOf(robot, report.meta.mainRule).unchanged?.distance.mean;
-  return mean == null ? null : `Our figure, walls left alone: ${Math.round(mean)} px (${walked(mean)} squares).`;
+  const got = conditionsOf(robot, report.meta.mainRule).unchanged?.distance;
+  return got?.mean == null
+    ? null
+    : `Our figure, walls left alone: ${Math.round(got.mean)} px (${walked(got.mean)} squares), the mean over the ${got.n} mazes that every explorer finished.`;
 }
 
 function claim(c: Claim, report: Report) {
