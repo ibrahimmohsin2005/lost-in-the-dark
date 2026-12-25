@@ -50,20 +50,25 @@ void main() {
 const BLAZE_VERTEX = /* glsl */ `
 uniform vec4 uFlashes[${FLASHES}];
 attribute float aWhich;
-varying vec2 vUv; varying float vPower;
+varying vec2 vUv; varying float vPower; varying vec3 vWorld;
 void main() {
   vec4 f = uFlashes[int(aWhich)];
   vUv = uv - 0.5; vPower = f.w;
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 world = f.xyz + (right * position.x + up * position.y * 0.62) * (f.w > 0.0 ? 5.0 + 7.0 / (1.0 + f.w) : 0.0);
+  vWorld = world;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
 const BLAZE_FRAGMENT = /* glsl */ `
-varying vec2 vUv; varying float vPower;
+varying vec2 vUv; varying float vPower; varying vec3 vWorld;
+${BOARD}
 void main() {
   float d = length(vUv) * 2.0;
   float a = pow(max(1.0 - d, 0.0), 2.4) * vPower;
+  // Masked by the ground seen through it, at about the height of a wall's middle.
+  vec3 ray = vWorld - cameraPosition;
+  a *= smoothstep(0.05, 0.6, knownAt(cameraPosition.xz + ray.xz * ((0.6 - cameraPosition.y) / ray.y)));
   gl_FragColor = vec4(vec3(1.0, 0.52, 0.18) * a * 0.24, 1.0);
 }`;
 
@@ -136,7 +141,7 @@ export function createDust() {
 
   const blazeGeometry = quads(FLASHES);
   blazeGeometry.setAttribute('aWhich', new THREE.InstancedBufferAttribute(Float32Array.from({ length: FLASHES }, (_, i) => i), 1));
-  const blazeMaterial = new THREE.ShaderMaterial({ uniforms: { uFlashes: uniforms.uFlashes }, vertexShader: BLAZE_VERTEX, fragmentShader: BLAZE_FRAGMENT, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
+  const blazeMaterial = new THREE.ShaderMaterial({ uniforms: { uFlashes: uniforms.uFlashes, uSoft: uniforms.uSoft }, vertexShader: BLAZE_VERTEX, fragmentShader: BLAZE_FRAGMENT, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
   const blaze = new THREE.Mesh(blazeGeometry, blazeMaterial);
   blaze.frustumCulled = false;
   blaze.renderOrder = 9;

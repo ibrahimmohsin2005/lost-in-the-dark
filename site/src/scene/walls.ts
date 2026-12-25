@@ -153,8 +153,10 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
   let snapping: number[] = [];
   const target = (i: number) => (held.has(i) ? FLOOR : wanted[i]!);
   const current = () => built.every((v, i) => v === target(i));
+  // A rebuild not yet begun is called off if there is nothing left for it: a wall
+  // that falls is set and at once held. One half done is finished.
   const due = () => {
-    if (stage === 0 && !current()) stage = 1;
+    if (stage <= 1) stage = current() ? 0 : 1;
   };
 
   const stones = () => {

@@ -148,6 +148,7 @@ export class Race {
   /** Blocks edited where some cells were unseen, not yet met. */
   private hidden: number[][] = [];
   private readonly startRegion: Int32Array; // as the maze was drawn
+  private readonly drawn: Uint8Array; // its cells, 1 for floor
   private main = 0; // the region to be explored, by its number in world.regions()
   private mainSize = 0; // its pixels
   /**
@@ -168,6 +169,7 @@ export class Race {
     this.speed = speed;
     this.timeoutMs = timeoutMs;
     this.world = new World(maze);
+    this.drawn = maze.cells.slice();
     this.told = new World(maze);
     const start = startPx(maze);
     const regions = this.world.regions();
@@ -385,7 +387,9 @@ export class Race {
       })),
     });
     if (!this.world.segmentClear(explorer.pos, target)) {
-      explorer.refuse(target);
+      // A wall that was not in the maze as drawn has been dropped there since.
+      const met = explorer.refuse(target);
+      if (this.drawn[met]) this.notice(runner);
       this.meet();
       this.emit({ t: this.t, robot: id, type: 'refused', target: centre(target) });
       runner.mode = 'rest';
@@ -442,6 +446,7 @@ export class Race {
     const cells = [0, 1, COLS, COLS + 1].map((d) => r * COLS + c + d);
     const unseen = cells.filter((i) => this.runners.every((u) => u.explorer.belief.cells[i] === 0));
     const racing = this.runners.filter((runner) => runner.mode !== 'done');
+    const noticed = new Set<Runner>();
     const before = racing.map((runner) => runner.explorer.sight(this.world, pixel(runner)));
     // Walls on screen that this smash opens: cells someone has seen, and takes for wall or is.
     const opened = !this.announce || kind !== 'smash' || !racing.length ? [] : cells.filter((i) =>
@@ -462,7 +467,10 @@ export class Race {
       }
       // Seen or not, nobody walks into a wall.
       const turned = runner.mode === 'move' && this.referee(runner);
-      if (sees || turned) this.notice(runner);
+      if (sees || turned) {
+        this.notice(runner);
+        noticed.add(runner);
+      }
     });
     for (const runner of opened.length ? racing : []) {
       const { belief } = runner.explorer;
@@ -476,7 +484,7 @@ export class Race {
       this.sensed(runner);
       if (runner.mode === 'wait') runner.mode = 'decide';
       // Not again for one that saw it for itself.
-      if (!this.events.some((e) => e.type === 'notice' && e.robot === runner.id && e.t === this.t)) this.notice(runner);
+      if (!noticed.has(runner)) this.notice(runner);
     }
     return { ok: true, ...(opened.length && { announced: true as const }), ...(unseen.length && { unseen: unseen.length === cells.length ? ('all' as const) : ('part' as const) }) };
   }
@@ -489,7 +497,7 @@ export class Race {
   /**
    * After an edit, for an explorer between two points: go on if the rest of the
    * way is clear, else turn round, and if both ways are blocked stand still.
-   * True if that made it do something else.
+   * True if that made it do something else, setting off again included.
    */
   private referee(runner: Runner): boolean {
     const s = runner.segment!;
@@ -500,9 +508,10 @@ export class Race {
       this.world.segmentClear(s.from, s.to, back ? 0 : here, back ? here : end);
 
     if (clear(s.back)) {
+      const released = s.held;
       s.held = false;
       this.free(runner);
-      return false;
+      return released;
     } else if (clear(!s.back)) {
       s.back = !s.back;
       s.held = false;

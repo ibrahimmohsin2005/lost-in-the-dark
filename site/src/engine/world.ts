@@ -283,17 +283,19 @@ export class Belief {
   }
 
   /** Feel the wall that stopped a move from a to b (both inside the map). */
-  bump(world: World, a: Point, b: Point): void {
+  bump(world: World, a: Point, b: Point): number {
     const walk = lineOffsets(b[0] - a[0], b[1] - a[1]);
     for (let i = 0; i < walk.length; i += 2) {
       const at = (a[1] + walk[i + 1]!) * WIDTH + a[0] + walk[i]!;
       if (world.pixels[at] === WALL_PX) {
         this.grid[at] = WALL_PX;
         const [x, y] = [a[0] + walk[i]!, a[1] + walk[i + 1]!];
-        this.cells[Math.floor(y / CELL) * COLS + Math.floor(x / CELL)] = WALL_CELL;
-        return;
+        const cell = Math.floor(y / CELL) * COLS + Math.floor(x / CELL);
+        this.cells[cell] = WALL_CELL;
+        return cell;
       }
     }
+    return -1;
   }
 
   /**
@@ -465,12 +467,16 @@ export class Explorer {
     return changed;
   }
 
-  /** The way to `target` was blocked, and it is still where it was. */
-  refuse(target: Point): void {
+  /**
+   * The way to `target` was blocked, and it is still where it was. Returns the
+   * cell of the wall it met there, or -1.
+   */
+  refuse(target: Point): number {
     this.refused++;
-    this.belief.bump(this.world, this.pos, target);
+    const met = this.belief.bump(this.world, this.pos, target);
     this.spots.push(this.pos);
     this.count();
+    return met;
   }
 
   private count(): void {

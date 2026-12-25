@@ -231,3 +231,106 @@ it('an explorer that comes back to a changed place learns of it as it arrives', 
   world.edit('drop', 5, 5);
   expect(explorer.arrive([56, 56])).toBe(true);
 });
+
+describe('the stonework while a wall falls', () => {
+  /** Runs the dungeon and counts the times its stone was laid afresh. */
+  const laid = (dungeon: Dungeon, seconds: number) => {
+    let times = 0;
+    for (let t = 0; t < seconds - 1e-9; t += 1 / 60) {
+      const before = dungeon.walls.plan;
+      dungeon.update(1 / 60);
+      if (dungeon.walls.plan !== before) times++;
+    }
+    return times;
+  };
+
+  it('is not touched during the fall, and is laid once when the wall lands', () => {
+    const { dungeon } = set();
+    const step = vi.spyOn(dungeon.walls, 'step');
+    dungeon.effects.drop(8, 8);
+    expect(laid(dungeon, 0.43)).toBe(0);
+    expect(step.mock.results.filter((r) => r.value)).toEqual([]);
+    expect(laid(dungeon, 0.6)).toBe(1);
+    expect(block(dungeon, 8, 8)).toEqual([WALL, WALL, WALL, WALL]);
+    dungeon.dispose();
+  });
+
+  it('still makes a change that was already due when the wall was dropped', () => {
+    const { dungeon } = set();
+    dungeon.effects.drop(12, 12);
+    run(dungeon, 2);
+    dungeon.effects.smash(12, 12);
+    dungeon.effects.drop(8, 8);
+    expect(laid(dungeon, 0.4)).toBe(1);
+    expect(block(dungeon, 12, 12)).toEqual([FLOOR, FLOOR, FLOOR, FLOOR]);
+    expect(block(dungeon, 8, 8)).toEqual([FLOOR, FLOOR, FLOOR, FLOOR]);
+    expect(laid(dungeon, 0.6)).toBe(1);
+    expect(block(dungeon, 8, 8)).toEqual([WALL, WALL, WALL, WALL]);
+    dungeon.dispose();
+  });
+});
+
+it('the bloom round a strike lights no ground nobody has seen', () => {
+  const made = makeDungeon();
+  const blaze: THREE.ShaderMaterial[] = [];
+  made.stage.scene.getObjectByName('effects')!.traverse((o) => {
+    const material = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+    if (material?.depthTest === false) blaze.push(material);
+  });
+  expect(blaze).toHaveLength(1);
+  expect(blaze[0]!.fragmentShader).toContain('a *= smoothstep(0.05, 0.6, knownAt(');
+  expect(blaze[0]!.uniforms.uSoft).toBeDefined();
+  made.dungeon.dispose();
+});
+
+it('draws nothing while its shaders are built as the race opens', () => {
+  const { dungeon, stage } = set(blankKnown());
+  const fresh = makeDungeon();
+  fresh.dungeon.update(1 / 60);
+  const drawn: number[][] = [];
+  const matrix = new THREE.Matrix4();
+  fresh.stage.scene.getObjectByName('effects')!.traverse((o) => {
+    if (!(o instanceof THREE.InstancedMesh) || !o.visible || !o.count) return;
+    o.getMatrixAt(0, matrix);
+    drawn.push(matrix.elements.slice(0, 11));
+  });
+  expect(drawn.length).toBeGreaterThan(0);
+  for (const elements of drawn) expect(elements.every((v) => v === 0)).toBe(true);
+  fresh.dungeon.dispose();
+  dungeon.dispose();
+  void stage;
+});
+
+describe('an explorer that meets a change at the moment it decides or is set free', () => {
+  const room = () => {
+    const cells = new Uint8Array(COLS * ROWS);
+    for (let r = 2; r <= 9; r++) cells.fill(1, r * COLS + 2, r * COLS + 30);
+    return { cells, start: { c: 3, r: 3 } };
+  };
+  /** Goes as far east as it is offered. */
+  const east: Policy = {
+    scores: async (g) => Float32Array.from(g.neighbours, (n) => g.nodes[2 * n]! * 1000 - Math.abs(g.nodes[2 * n + 1]! - g.nodes[2 * g.current + 1]!)),
+    choose: async (g) => g.neighbours[0]!,
+  };
+  const noticed = (events: { type: string }[]) => events.filter((e) => e.type === 'notice').length;
+
+  it('says so when it walks into a dropped wall it did not know of', async () => {
+    const race = new Race(room(), { ariadne: east });
+    // Put there without its seeing, as a wall met again out of sight is.
+    (race as unknown as { world: World }).world.edit('drop', 5, 3);
+    const events = await race.tick(1);
+    expect(events.map((e) => e.type)).toContain('refused');
+    expect(noticed(events)).toBe(1);
+  });
+
+  it('says so when a smash it cannot see lets it set off again', async () => {
+    const race = new Race(room(), { ariadne: east });
+    await race.tick(16);
+    race.drain();
+    const [runner] = (race as unknown as { runners: { segment: { held: boolean } }[] }).runners;
+    runner!.segment.held = true;
+    race.edit('drop', 26, 5); // far beyond its sight
+    expect(runner!.segment.held).toBe(false);
+    expect(noticed(race.drain())).toBe(1);
+  });
+});

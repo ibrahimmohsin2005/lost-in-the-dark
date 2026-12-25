@@ -51,6 +51,7 @@ export interface Effects {
   dispose(): void;
 }
 
+const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 export function createEffects(stage: Stage, assets: Assets, walls: Walls, explorers: number): Effects {
@@ -80,7 +81,13 @@ export function createEffects(stage: Stage, assets: Assets, walls: Walls, explor
         const geometry = o.geometry instanceof THREE.InstancedBufferGeometry ? o.geometry : null;
         const [visible, count, instances] = [o.visible, counted?.count, geometry?.instanceCount];
         o.visible = true;
-        if (counted && !count) counted.count = 1;
+        if (counted && !count) {
+          // One of no size: every real use writes its own place before it counts it.
+          const drawn = o as THREE.InstancedMesh;
+          drawn.setMatrixAt(0, NOTHING);
+          drawn.instanceMatrix.needsUpdate = true;
+          counted.count = 1;
+        }
         if (geometry && !instances) geometry.instanceCount = 1;
         restore.push(() => {
           o.visible = visible;

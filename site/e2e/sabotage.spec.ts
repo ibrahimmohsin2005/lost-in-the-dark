@@ -73,6 +73,8 @@ test('a dropped wall falls, strikes and stands, and an explorer that sees it rea
   expect(most.flash).toBeGreaterThan(0.3);
   expect(most.shake).toBeGreaterThan(0);
   await expect.poll(async () => (await effects(page)).falling).toBe(0);
+  // The grit of the strike is gone first, so what flies next is the smash's.
+  await expect.poll(async () => (await effects(page)).chunks, { timeout: 10_000 }).toBe(0);
 
   // And smashed again, it breaks up.
   await button(page, 'Smash a wall').click();
