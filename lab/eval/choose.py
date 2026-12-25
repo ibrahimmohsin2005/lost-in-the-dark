@@ -1,6 +1,7 @@
 """Choose which kept version of `ours` to ship (rulings R31 and R32).
 
 Usage: python -m eval.choose DIR [--min-utility N] [--workers 6]
+The versions race with ours' minimum utility (darklab.robots) unless given one.
 DIR holds the policy-ep*.onnx files a training run kept. Each is raced on the
 200 held-back training mazes, unchanged and changed (validation's mixed plans),
 under the mapped rule. Chosen: most changed mazes mapped, then the shortest
@@ -33,7 +34,7 @@ def choose(large: dict, versions: dict[str, dict]) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("dir", type=Path)
-    parser.add_argument("--min-utility", type=int, default=BASE)
+    parser.add_argument("--min-utility", type=int, default=robots.MIN_UTILITY["ours"])
     parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
     models = sorted(args.dir.resolve().glob("policy-ep*.onnx"))

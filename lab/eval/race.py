@@ -9,9 +9,11 @@ is all it takes. Unedited mazes race exactly as before.
 
 Two finish rules, both at most EXPLORED_LEFT pixels unseen of that region:
   strict: every pixel of it counts.
-  mapped: rubble does not count, that is ground that was wall, was smashed and is
-      still open. Ground beyond a smashed wall counts as before. (Ruling R32,
-      added after the first results.)
+  mapped: rubble does not count, that is any pixel that has been wall, whether
+      drawn in the maze or dropped during the race, was then smashed and is still
+      open. So floor that was dropped on and smashed again does not count either
+      (possible only where drops and smashes are mixed). Ground beyond a smashed
+      wall counts as before. (Ruling R32, added after the first results.)
 """
 import numpy as np
 from scipy import ndimage
@@ -37,7 +39,7 @@ class LiveWorld(World):
         self.edits_changed = self.edits_tried = 0
         self.plain_would_win = False
         self.belief: Belief | None = None
-        # Ground that was wall when the race began or was built, and was smashed.
+        # Ground that has been wall (drawn or dropped), was smashed and is open.
         self.rubble = np.zeros(self.pixels.shape, dtype=bool)
 
     def edit(self, kind: str, c: int, r: int) -> bool:
@@ -96,7 +98,7 @@ def best_frontier_count(robot_id: str, belief: Belief, pos: tuple[int, int], pat
                         sensor_px: int) -> int:
     """The most frontier points any unvisited graph point sees, before the
     model's own threshold throws small counts away (below 3 for ARiADNE, 5 for
-    Large-Scale and ours, 2 for HDPlanner)."""
+    Large-Scale, 4 for ours, 2 for HDPlanner)."""
     visited = set(path)
     if robot_id != "hdplanner":
         return int(build_uniform(belief, pos, visited, 0).utility.max(initial=0))

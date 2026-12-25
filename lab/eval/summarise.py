@@ -9,6 +9,7 @@ anyone's mean. Differences between two explorers are paired, maze by maze, with 
 95% bootstrap interval (seeded); `clear` means the interval leaves zero out.
 No correction is made for the number of comparisons.
 """
+import hashlib
 import json
 import math
 import statistics
@@ -22,7 +23,12 @@ EVAL = Path(__file__).resolve().parent
 RESULTS = EVAL / "results"
 CLAIMS = EVAL / "claims.json"
 OUT = EVAL.parents[1] / "site" / "public" / "data" / "results.json"
-ORDER = ("ariadne", "large", "hdplanner", "hdplanner100", "ours")
+ORDER = ("ariadne", "large", "large4", "hdplanner", "hdplanner100", "ours")
+NAMES = {"ariadne": "ARiADNE", "large": "Large-Scale", "large4": "Large-Scale, minimum 4",
+         "hdplanner": "HDPlanner", "hdplanner100": "HDPlanner, 100 px sensor", "ours": "Ours"}
+# A setting check, not one of the explorers compared: it does not narrow the set
+# of mazes their mean distances are taken over.
+SIDE_ROWS = ("large4",)
 CONDITIONS = ("unchanged", "drop", "smash", "both")
 ENDS = ("explored", "stopped", "trapped", "stuck", "limit")
 SAMPLES, SEED = 10000, 2026
@@ -30,7 +36,8 @@ SAME = ("edits_sha256", "mazes_sha256", "engine_sha256")
 RULES = ("mapped", "strict")  # as eval.race has them
 RULE_TEXT = {
     "mapped": "at most 250 pixels unseen of the largest region that holds any of the start's, not counting "
-              "rubble (wall that was smashed and is still open); added after the first results",
+              "rubble (any pixel that has been wall, drawn or dropped, was smashed and is still open, so also "
+              "floor dropped on and smashed again); added after the first results",
     "strict": "at most 250 pixels unseen of the largest region that holds any of the start's",
 }
 
@@ -65,11 +72,74 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+def _common(races: dict, ids: list[str], mazes: list[str], condition: str) -> list[str]:
+    """The mazes every one of `ids` fully explored."""
+    return [m for m in mazes if all(races[r][condition][m]["end"] == "explored" for r in ids)]
+
+
+def _pair(races: dict, ids: list[str], mazes: list[str], c: str, a: str, b: str) -> dict:
+    """a minus b, on the mazes that a, b and every compared explorer explored."""
+    used = _common(races, [r for r in ids if r not in SIDE_ROWS or r in (a, b)], mazes, c)
+    return {
+        "a": a, "b": b,
+        "distance": _difference([races[a][c][m]["distance"] - races[b][c][m]["distance"] for m in used]),
+        "explored": _difference([float(races[a][c][m]["end"] == "explored") - (races[b][c][m]["end"] == "explored")
+                                 for m in mazes]),
+    }
+
+
+def _support(published: dict, matched: dict) -> None:
+    """A clear difference stays clear only if the matched check is clear the same way."""
+    for metric in ("distance", "explored"):
+        was, now = published[metric], matched[metric]
+        was["supported"] = not was["clear"] or (now["clear"] and (now["diff"] > 0) == (was["diff"] > 0))
+        was["clear"] = was["clear"] and was["supported"]
+
+
+def _indexed(by_condition: dict) -> dict:
+    return {c: {r["maze"]: r for r in races} for c, races in by_condition.items()}
+
+
+def _exposure(rows: dict[str, dict], ids: list[str], rule: str, pairs: dict) -> dict:
+    """The block of matched results under one rule; marks `pairs` where it disagrees."""
+    races = {robot: _indexed({**rows[robot]["rules"][rule], **rows[robot].get("exposure", {}).get(rule, {})})
+             for robot in ids}
+    mazes = list(races[ids[0]]["unchanged"])
+    block = {}
+    for c in CONDITIONS[1:]:
+        for pair in pairs[c]:
+            _support(pair, _pair(races, ids, mazes, c, pair["a"], pair["b"]))
+        block[c] = {}
+        for robot in ids:
+            got = [races[robot][c][m] for m in mazes]
+            ends = Counter(r["end"] for r in got)
+            versus = None
+            if robot != "ariadne":
+                versus = _pair(races, [robot, "ariadne"], mazes, c, robot, "ariadne")
+                versus = {metric: versus[metric] for metric in ("explored", "distance")}
+            block[c][robot] = {
+                "n": len(got), **{end: _share(ends[end], len(got)) for end in ENDS},
+                "edits": {"due": _mean([r["edits_due"] for r in got]),
+                          "changed": _mean([r["edits_changed"] for r in got])},
+                "vsAriadne": versus,
+            }
+    for pair in pairs["unchanged"]:  # no changes to match
+        for metric in ("distance", "explored"):
+            pair[metric]["supported"] = True
+    return block
+
+
+def _distance(races: dict, common: list[str]) -> dict:
+    used = [m for m in common if races[m]["end"] == "explored"]  # a side row may miss some
+    return {"mean": _mean([races[m]["distance"] for m in used]), "n": len(used)}
+
+
 def _rule(rows: dict[str, dict], ids: list[str], rule: str) -> tuple[dict, dict]:
     """(by explorer, pairs by condition) under one finish rule."""
     races = {robot: {c: {r["maze"]: r for r in rows[robot]["rules"][rule][c]} for c in CONDITIONS} for robot in ids}
     mazes = list(races[ids[0]]["unchanged"])
-    common = {c: [m for m in mazes if all(races[r][c][m]["end"] == "explored" for r in ids)] for c in CONDITIONS}
+    compared = [r for r in ids if r not in SIDE_ROWS]
+    common = {c: _common(races, compared, mazes, c) for c in CONDITIONS}
 
     robots = {}
     for robot in ids:
@@ -87,7 +157,7 @@ def _rule(rows: dict[str, dict], ids: list[str], rule: str) -> tuple[dict, dict]
                 "coverage": _mean([r["coverage"] for r in got]),
                 "refused": sum(r["refused"] for r in got),
                 "steps": _mean([r["steps"] for r in got]),
-                "distance": {"mean": _mean([races[robot][c][m]["distance"] for m in common[c]]), "n": len(common[c])},
+                "distance": _distance(races[robot][c], common[c]),
                 "vsUnchanged": None if c == "unchanged" else _difference(
                     [races[robot][c][m]["distance"] - races[robot]["unchanged"][m]["distance"] for m in own]),
                 "edits": {
@@ -107,13 +177,7 @@ def _rule(rows: dict[str, dict], ids: list[str], rule: str) -> tuple[dict, dict]
             } for kind in why[c]}
         robots[robot] = {"conditions": conditions, "stoppedWhy": why, "stoppedDetail": detail}
 
-    pairs = {c: [{
-        "a": a, "b": b,
-        "distance": _difference([races[a][c][m]["distance"] - races[b][c][m]["distance"] for m in common[c]]),
-        "explored": _difference([float(races[a][c][m]["end"] == "explored") - (races[b][c][m]["end"] == "explored")
-                                 for m in mazes]),
-    } for a, b in combinations(ids, 2)] for c in CONDITIONS}
-
+    pairs = {c: [_pair(races, ids, mazes, c, a, b) for a, b in combinations(ids, 2)] for c in CONDITIONS}
     return robots, pairs
 
 
@@ -124,10 +188,20 @@ def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
         if len({rows[robot]["meta"][key] for robot in ids}) > 1:
             raise ValueError(f"explorers were not raced on the same {key}: rerun the older ones")
     by_rule = {rule: _rule(rows, ids, rule) for rule in RULES}
+    matched = None
+    if "ariadne" in ids and all("exposure" in rows[r] for r in ids if r != "ariadne"):
+        matched = {
+            "description": "Every other row raced again with only the changes that were due by ARiADNE's last "
+                           "decision on the same maze (same rule and condition). A published difference in `pairs` "
+                           "that is not clear the same way here has supported: false and clear: false.",
+            **{rule: _exposure(rows, ids, rule, by_rule[rule][1]) for rule in RULES},
+        }
     robots = {}
     for robot in ids:
         meta = rows[robot]["meta"]
         robots[robot] = {
+            "name": NAMES[robot], "timed": {"date": meta.get("timed_date", meta["date"]),
+                                            "commit": meta.get("timed_commit", meta["commit"])},
             "sensorPx": meta["sensor_px"], "sizeMB": meta["size_mb"], "params": meta["params"],
             "decisionMs": meta["decision_ms"], "networkMs": meta["network_ms"],
             "modelSha256": meta["model_sha256"], "minUtility": meta.get("min_utility"),
@@ -139,12 +213,20 @@ def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
         "meta": {"mazes": len(rows[ids[0]]["rules"]["mapped"]["unchanged"]), "date": latest["date"],
                  "commit": latest["commit"], "machine": latest.get("machine"), "conditions": list(CONDITIONS),
                  "distanceUnit": "px (640 x 480 maze, 16 px per cell)", "mainRule": RULES[0],
-                 "rules": RULE_TEXT, "moveLimit": 128, "bootstrap": {"samples": SAMPLES, "seed": SEED},
+                 "rules": RULE_TEXT,
+                 "decisionNote": "Decision times vary about twofold between repeats on a shared laptop; "
+                                 "do not rank explorers by them.", "moveLimit": 128, "bootstrap": {"samples": SAMPLES, "seed": SEED},
                  "editsSha256": latest["edits_sha256"]},
         "robots": robots,
         "pairs": {rule: by_rule[rule][1] for rule in RULES},
+        **({"exposureMatched": matched} if matched else {}),
         "claims": claims or [],
     }
+
+
+def races_digest(row: dict) -> str:
+    """Identifies ARiADNE's races, on which the exposure check depends."""
+    return hashlib.sha256(json.dumps(row["rules"], sort_keys=True).encode()).hexdigest()
 
 
 def write(results: Path = RESULTS, out: Path = OUT) -> dict:
@@ -152,6 +234,19 @@ def write(results: Path = RESULTS, out: Path = OUT) -> dict:
     unknown = sorted(set(rows) - set(ORDER))
     if unknown:
         raise ValueError(f"unknown explorer in {results}: {unknown}")
+    for robot, row in rows.items():
+        if robot == "ariadne":
+            continue
+        path = results / "exposure" / f"{robot}.json"
+        if not path.exists():
+            raise ValueError(f"{robot} has no exposure check: python -m eval.exposure {robot}")
+        check = json.loads(path.read_text())
+        for key in (*SAME, "model_sha256"):
+            if check["meta"][key] != row["meta"][key]:
+                raise ValueError(f"{robot}: its exposure check was raced on another {key}")
+        if check["meta"]["ariadne_sha256"] != races_digest(rows["ariadne"]):
+            raise ValueError(f"{robot}: its exposure check matched other ARiADNE races")
+        row["exposure"] = check["rules"]
     report = summarise(rows, json.loads(CLAIMS.read_text()))
     out.write_text(json.dumps(report, indent=1) + "\n")
     return report
