@@ -1,0 +1,3918 @@
+{
+ "meta": {
+  "mazes": 300,
+  "date": "2026-12-25T14:29:32+05:00",
+  "commit": "f5a91a8",
+  "machine": "Darwin arm64, 10 cores, Python onnxruntime, 1 thread",
+  "conditions": [
+   "unchanged",
+   "drop",
+   "smash",
+   "both"
+  ],
+  "distanceUnit": "px (640 x 480 maze, 16 px per cell)",
+  "mainRule": "mapped",
+  "rules": {
+   "mapped": "at most 250 pixels unseen of the largest region that holds any of the start's, not counting rubble (wall that was smashed and is still open); added after the first results",
+   "strict": "at most 250 pixels unseen of the largest region that holds any of the start's"
+  },
+  "moveLimit": 128,
+  "bootstrap": {
+   "samples": 10000,
+   "seed": 2026
+  },
+  "editsSha256": "3e2371570d58a6506d05a86b4347f1cc3ad7f18e3b96e1a58999efaf3220cbef"
+ },
+ "robots": {
+  "ariadne": {
+   "sensorPx": 80,
+   "sizeMB": 6.04,
+   "params": 1450624,
+   "decisionMs": 10.54,
+   "networkMs": 4.75,
+   "modelSha256": "2c61d2061a6879aaef83766ff29ca8bc8b2ff703fa0226cdfde46633e89cd263",
+   "minUtility": 3,
+   "date": "2026-12-25T14:06:56+05:00",
+   "commit": "f5a91a8",
+   "mapped": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 299,
+       "share": 0.9966666666666667,
+       "ci": [
+        0.9813633061033494,
+        0.9994113422846503
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 69843.24666666667,
+      "coverage": 0.9974611082688579,
+      "refused": 0,
+      "steps": 31.733333333333334,
+      "distance": {
+       "mean": 1221.3822213480034,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 293,
+       "share": 0.9766666666666667,
+       "ci": [
+        0.9526280274818696,
+        0.9886523397629893
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 68987.49333333333,
+      "coverage": 0.9931836580741701,
+      "refused": 0,
+      "steps": 33.75666666666667,
+      "distance": {
+       "mean": 1219.3674256285187,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 30.265572469183553,
+       "ci": [
+        12.634027269049675,
+        49.8583253655589
+       ],
+       "n": 293,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.3866666666666667,
+       "changed": 1.1233333333333333,
+       "skippedNearExplorer": 20,
+       "racesChanged": 200
+      },
+      "plainRuleWouldHaveWon": 2
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 299,
+       "share": 0.9966666666666667,
+       "ci": [
+        0.9813633061033494,
+        0.9994113422846503
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 70243.35,
+      "coverage": 0.9921983154423789,
+      "refused": 0,
+      "steps": 32.013333333333335,
+      "distance": {
+       "mean": 1230.6693325915044,
+       "n": 293
+      },
+      "vsUnchanged": {
+       "diff": 8.399229464976878,
+       "ci": [
+        3.644800709723598,
+        13.484926627688857
+       ],
+       "n": 299,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.3833333333333333,
+       "changed": 2.7866666666666666,
+       "skippedNearExplorer": 0,
+       "racesChanged": 291
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 298,
+       "share": 0.9933333333333333,
+       "ci": [
+        0.9760224165389365,
+        0.9981698516585397
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 69754.17,
+      "coverage": 0.9944627336744116,
+      "refused": 0,
+      "steps": 32.13,
+      "distance": {
+       "mean": 1227.483667045923,
+       "n": 277
+      },
+      "vsUnchanged": {
+       "diff": 17.95501898267396,
+       "ci": [
+        7.771613788868589,
+        29.01039102351816
+       ],
+       "n": 298,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.39,
+       "changed": 1.9833333333333334,
+       "skippedNearExplorer": 6,
+       "racesChanged": 267
+      },
+      "plainRuleWouldHaveWon": 0
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {
+      "open_route": 1
+     },
+     "smash": {},
+     "both": {
+      "open_route": 1
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 292,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     },
+     "smash": {},
+     "both": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 9295,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     }
+    }
+   },
+   "strict": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 299,
+       "share": 0.9966666666666667,
+       "ci": [
+        0.9813633061033494,
+        0.9994113422846503
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 69843.24666666667,
+      "coverage": 0.9974611082688579,
+      "refused": 0,
+      "steps": 31.733333333333334,
+      "distance": {
+       "mean": 1221.3822213480034,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 293,
+       "share": 0.9766666666666667,
+       "ci": [
+        0.9526280274818696,
+        0.9886523397629893
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 68987.49333333333,
+      "coverage": 0.9931836580741701,
+      "refused": 0,
+      "steps": 33.75666666666667,
+      "distance": {
+       "mean": 1219.3674256285187,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 30.265572469183553,
+       "ci": [
+        12.634027269049675,
+        49.8583253655589
+       ],
+       "n": 293,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.3866666666666667,
+       "changed": 1.1233333333333333,
+       "skippedNearExplorer": 20,
+       "racesChanged": 200
+      },
+      "plainRuleWouldHaveWon": 2
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 203,
+       "share": 0.6766666666666666,
+       "ci": [
+        0.6217915458055655,
+        0.7270746042921793
+       ]
+      },
+      "stopped": {
+       "count": 95,
+       "share": 0.31666666666666665,
+       "ci": [
+        0.26662835031328325,
+        0.3713407392079249
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "area": 70358.99333333333,
+      "coverage": 0.9927549410564024,
+      "refused": 0,
+      "steps": 34.696666666666665,
+      "distance": {
+       "mean": 1188.9798054660846,
+       "n": 141
+      },
+      "vsUnchanged": {
+       "diff": 55.45316939103509,
+       "ci": [
+        26.411711787468224,
+        92.06250015562193
+       ],
+       "n": 203,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.64,
+       "changed": 2.993333333333333,
+       "skippedNearExplorer": 0,
+       "racesChanged": 291
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 245,
+       "share": 0.8166666666666667,
+       "ci": [
+        0.768971381917203,
+        0.8563547361825283
+       ]
+      },
+      "stopped": {
+       "count": 53,
+       "share": 0.17666666666666667,
+       "ci": [
+        0.13767670902465273,
+        0.2238324124945688
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "area": 69786.05333333333,
+      "coverage": 0.9948525145617727,
+      "refused": 0,
+      "steps": 33.57333333333333,
+      "distance": {
+       "mean": 1201.7104146287506,
+       "n": 198
+      },
+      "vsUnchanged": {
+       "diff": 31.255664571298734,
+       "ci": [
+        15.838885671381508,
+        49.66735006721954
+       ],
+       "n": 245,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.52,
+       "changed": 2.06,
+       "skippedNearExplorer": 6,
+       "racesChanged": 267
+      },
+      "plainRuleWouldHaveWon": 0
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {
+      "open_route": 1
+     },
+     "smash": {
+      "behind_gone_wall": 89,
+      "open_route": 6
+     },
+     "both": {
+      "behind_gone_wall": 50,
+      "open_route": 3
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 292,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     },
+     "smash": {
+      "behind_gone_wall": {
+       "n": 89,
+       "medianUnseenPx": 1025,
+       "onlyRubbleUnseen": 89,
+       "withFrontierInView": 52
+      },
+      "open_route": {
+       "n": 6,
+       "medianUnseenPx": 1089.5,
+       "onlyRubbleUnseen": 6,
+       "withFrontierInView": 3
+      }
+     },
+     "both": {
+      "behind_gone_wall": {
+       "n": 50,
+       "medianUnseenPx": 1024.0,
+       "onlyRubbleUnseen": 50,
+       "withFrontierInView": 29
+      },
+      "open_route": {
+       "n": 3,
+       "medianUnseenPx": 990,
+       "onlyRubbleUnseen": 2,
+       "withFrontierInView": 2
+      }
+     }
+    }
+   }
+  },
+  "large": {
+   "sensorPx": 80,
+   "sizeMB": 6.04,
+   "params": 1450624,
+   "decisionMs": 11.11,
+   "networkMs": 5.13,
+   "modelSha256": "7ec525b08f376862f040548c21f59ceaa5d2de2f951a6e11579cf681d7addf7a",
+   "minUtility": 5,
+   "date": "2026-12-25T14:17:19+05:00",
+   "commit": "f5a91a8",
+   "mapped": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 298,
+       "share": 0.9933333333333333,
+       "ci": [
+        0.9760224165389365,
+        0.9981698516585397
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 69946.34333333334,
+      "coverage": 0.9989057979343033,
+      "refused": 0,
+      "steps": 41.08,
+      "distance": {
+       "mean": 1176.8316626987005,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 261,
+       "share": 0.87,
+       "ci": [
+        0.8272195703325029,
+        0.9034246308156042
+       ]
+      },
+      "stopped": {
+       "count": 29,
+       "share": 0.09666666666666666,
+       "ci": [
+        0.06815029462988952,
+        0.13538170231676833
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 10,
+       "share": 0.03333333333333333,
+       "ci": [
+        0.018204947254090647,
+        0.060261826072620886
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 10,
+       "share": 0.03333333333333333,
+       "ci": [
+        0.018204947254090647,
+        0.060261826072620886
+       ]
+      },
+      "area": 68611.48333333334,
+      "coverage": 0.9896674646758046,
+      "refused": 0,
+      "steps": 44.19,
+      "distance": {
+       "mean": 1186.018609954711,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 28.062655968394434,
+       "ci": [
+        15.81760950213224,
+        40.80103632472297
+       ],
+       "n": 260,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.1066666666666665,
+       "changed": 1.4133333333333333,
+       "skippedNearExplorer": 16,
+       "racesChanged": 236
+      },
+      "plainRuleWouldHaveWon": 3
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 298,
+       "share": 0.9933333333333333,
+       "ci": [
+        0.9760224165389365,
+        0.9981698516585397
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 70486.40666666666,
+      "coverage": 0.9931650367710678,
+      "refused": 0,
+      "steps": 41.443333333333335,
+      "distance": {
+       "mean": 1184.4300580220352,
+       "n": 293
+      },
+      "vsUnchanged": {
+       "diff": 7.723781573422329,
+       "ci": [
+        2.4368684525694966,
+        12.917238599956116
+       ],
+       "n": 298,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.086666666666667,
+       "changed": 3.34,
+       "skippedNearExplorer": 0,
+       "racesChanged": 297
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 284,
+       "share": 0.9466666666666667,
+       "ci": [
+        0.9151308579259881,
+        0.9669080876041592
+       ]
+      },
+      "stopped": {
+       "count": 12,
+       "share": 0.04,
+       "ci": [
+        0.0230273213894913,
+        0.06860421231826722
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 69690.51666666666,
+      "coverage": 0.9946791500760198,
+      "refused": 0,
+      "steps": 42.4,
+      "distance": {
+       "mean": 1189.6934091878102,
+       "n": 277
+      },
+      "vsUnchanged": {
+       "diff": 19.328025349262052,
+       "ci": [
+        9.851990476208648,
+        29.607782955156928
+       ],
+       "n": 283,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.086666666666667,
+       "changed": 2.3833333333333333,
+       "skippedNearExplorer": 11,
+       "racesChanged": 282
+      },
+      "plainRuleWouldHaveWon": 0
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {
+      "open_route": 1
+     },
+     "drop": {
+      "open_route": 29
+     },
+     "smash": {
+      "open_route": 1
+     },
+     "both": {
+      "open_route": 12
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 282,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     },
+     "drop": {
+      "open_route": {
+       "n": 29,
+       "medianUnseenPx": 401,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 29
+      }
+     },
+     "smash": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 282,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     },
+     "both": {
+      "open_route": {
+       "n": 12,
+       "medianUnseenPx": 440.0,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 12
+      }
+     }
+    }
+   },
+   "strict": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 298,
+       "share": 0.9933333333333333,
+       "ci": [
+        0.9760224165389365,
+        0.9981698516585397
+       ]
+      },
+      "stopped": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 69946.34333333334,
+      "coverage": 0.9989057979343033,
+      "refused": 0,
+      "steps": 41.08,
+      "distance": {
+       "mean": 1176.8316626987005,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 261,
+       "share": 0.87,
+       "ci": [
+        0.8272195703325029,
+        0.9034246308156042
+       ]
+      },
+      "stopped": {
+       "count": 29,
+       "share": 0.09666666666666666,
+       "ci": [
+        0.06815029462988952,
+        0.13538170231676833
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 10,
+       "share": 0.03333333333333333,
+       "ci": [
+        0.018204947254090647,
+        0.060261826072620886
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 10,
+       "share": 0.03333333333333333,
+       "ci": [
+        0.018204947254090647,
+        0.060261826072620886
+       ]
+      },
+      "area": 68611.48333333334,
+      "coverage": 0.9896674646758046,
+      "refused": 0,
+      "steps": 44.19,
+      "distance": {
+       "mean": 1186.018609954711,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 28.062655968394434,
+       "ci": [
+        15.81760950213224,
+        40.80103632472297
+       ],
+       "n": 260,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.1066666666666665,
+       "changed": 1.4133333333333333,
+       "skippedNearExplorer": 16,
+       "racesChanged": 236
+      },
+      "plainRuleWouldHaveWon": 3
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 180,
+       "share": 0.6,
+       "ci": [
+        0.5436365958921487,
+        0.6538348098235558
+       ]
+      },
+      "stopped": {
+       "count": 119,
+       "share": 0.39666666666666667,
+       "ci": [
+        0.3429508315346272,
+        0.4529953825591447
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 1,
+       "share": 0.0033333333333333335,
+       "ci": [
+        0.0005886577153496192,
+        0.018636693896650527
+       ]
+      },
+      "area": 70545.87333333334,
+      "coverage": 0.9936602248231717,
+      "refused": 0,
+      "steps": 42.23,
+      "distance": {
+       "mean": 1135.6680777954205,
+       "n": 141
+      },
+      "vsUnchanged": {
+       "diff": 13.7214514504498,
+       "ci": [
+        4.469177177065866,
+        24.020167896956462
+       ],
+       "n": 180,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.19,
+       "changed": 3.42,
+       "skippedNearExplorer": 0,
+       "racesChanged": 297
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 230,
+       "share": 0.7666666666666667,
+       "ci": [
+        0.7156186531529524,
+        0.8109717620889269
+       ]
+      },
+      "stopped": {
+       "count": 65,
+       "share": 0.21666666666666667,
+       "ci": [
+        0.17378783476163295,
+        0.26670984904387046
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 5,
+       "share": 0.016666666666666666,
+       "ci": [
+        0.007139477305428632,
+        0.038415395068665474
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 5,
+       "share": 0.016666666666666666,
+       "ci": [
+        0.007139477305428632,
+        0.038415395068665474
+       ]
+      },
+      "area": 69702.67,
+      "coverage": 0.9947753246038102,
+      "refused": 0,
+      "steps": 42.89666666666667,
+      "distance": {
+       "mean": 1152.4740177293704,
+       "n": 198
+      },
+      "vsUnchanged": {
+       "diff": 19.61245259663951,
+       "ci": [
+        9.385563387599644,
+        30.9786011024373
+       ],
+       "n": 229,
+       "clear": true
+      },
+      "edits": {
+       "due": 4.123333333333333,
+       "changed": 2.4066666666666667,
+       "skippedNearExplorer": 11,
+       "racesChanged": 282
+      },
+      "plainRuleWouldHaveWon": 0
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {
+      "open_route": 1
+     },
+     "drop": {
+      "open_route": 29
+     },
+     "smash": {
+      "behind_gone_wall": 106,
+      "open_route": 13
+     },
+     "both": {
+      "open_route": 18,
+      "behind_gone_wall": 47
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 282,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 1
+      }
+     },
+     "drop": {
+      "open_route": {
+       "n": 29,
+       "medianUnseenPx": 401,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 29
+      }
+     },
+     "smash": {
+      "behind_gone_wall": {
+       "n": 106,
+       "medianUnseenPx": 1024.0,
+       "onlyRubbleUnseen": 106,
+       "withFrontierInView": 78
+      },
+      "open_route": {
+       "n": 13,
+       "medianUnseenPx": 1024,
+       "onlyRubbleUnseen": 12,
+       "withFrontierInView": 12
+      }
+     },
+     "both": {
+      "open_route": {
+       "n": 18,
+       "medianUnseenPx": 916.5,
+       "onlyRubbleUnseen": 6,
+       "withFrontierInView": 18
+      },
+      "behind_gone_wall": {
+       "n": 47,
+       "medianUnseenPx": 1024,
+       "onlyRubbleUnseen": 47,
+       "withFrontierInView": 29
+      }
+     }
+    }
+   }
+  },
+  "hdplanner": {
+   "sensorPx": 80,
+   "sizeMB": 7.21,
+   "params": 1730560,
+   "decisionMs": 10.98,
+   "networkMs": 5.28,
+   "modelSha256": "5f279d64f71a9da30ce67c71a44c34d118f1bf4b9b07dbca07deaa357a9cef76",
+   "minUtility": null,
+   "date": "2026-12-25T14:23:50+05:00",
+   "commit": "f5a91a8",
+   "mapped": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 296,
+       "share": 0.9866666666666667,
+       "ci": [
+        0.9662244695197068,
+        0.9948030382967227
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 69903.34666666666,
+      "coverage": 0.9983439488342488,
+      "refused": 0,
+      "steps": 32.67,
+      "distance": {
+       "mean": 1347.8267606148154,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 291,
+       "share": 0.97,
+       "ci": [
+        0.9439774605957181,
+        0.9841381462680938
+       ]
+      },
+      "stopped": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 7,
+       "share": 0.023333333333333334,
+       "ci": [
+        0.011347660237010695,
+        0.047371972518130384
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 7,
+       "share": 0.023333333333333334,
+       "ci": [
+        0.011347660237010695,
+        0.047371972518130384
+       ]
+      },
+      "area": 68817.24,
+      "coverage": 0.9920968694828565,
+      "refused": 0,
+      "steps": 34.32666666666667,
+      "distance": {
+       "mean": 1351.077872117354,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 30.81183059470538,
+       "ci": [
+        15.763449256007346,
+        47.37897548830922
+       ],
+       "n": 291,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.4033333333333333,
+       "changed": 1.15,
+       "skippedNearExplorer": 15,
+       "racesChanged": 203
+      },
+      "plainRuleWouldHaveWon": 2
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 297,
+       "share": 0.99,
+       "ci": [
+        0.9710165064181933,
+        0.9965933815887595
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "area": 70344.78666666667,
+      "coverage": 0.993305124208885,
+      "refused": 0,
+      "steps": 32.64666666666667,
+      "distance": {
+       "mean": 1361.2973249491893,
+       "n": 293
+      },
+      "vsUnchanged": {
+       "diff": 10.154151723714637,
+       "ci": [
+        3.7155671109374007,
+        16.47470847754877
+       ],
+       "n": 296,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.3733333333333335,
+       "changed": 2.776666666666667,
+       "skippedNearExplorer": 0,
+       "racesChanged": 292
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 294,
+       "share": 0.98,
+       "ci": [
+        0.9570603789392179,
+        0.9908023684961643
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 6,
+       "share": 0.02,
+       "ci": [
+        0.009197631503835551,
+        0.04293962106078204
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 6,
+       "share": 0.02,
+       "ci": [
+        0.009197631503835551,
+        0.04293962106078204
+       ]
+      },
+      "area": 69616.09333333334,
+      "coverage": 0.9925426169170619,
+      "refused": 0,
+      "steps": 33.82333333333333,
+      "distance": {
+       "mean": 1357.5801372992307,
+       "n": 277
+      },
+      "vsUnchanged": {
+       "diff": 23.466652232923618,
+       "ci": [
+        11.996238789174114,
+        35.81789443624992
+       ],
+       "n": 293,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.3833333333333333,
+       "changed": 1.9733333333333334,
+       "skippedNearExplorer": 7,
+       "racesChanged": 265
+      },
+      "plainRuleWouldHaveWon": 1
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {
+      "open_route": 1,
+      "sealed_off": 1
+     },
+     "smash": {},
+     "both": {}
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 272,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 0
+      },
+      "sealed_off": {
+       "n": 1,
+       "medianUnseenPx": 52476,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 0
+      }
+     },
+     "smash": {},
+     "both": {}
+    }
+   },
+   "strict": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 296,
+       "share": 0.9866666666666667,
+       "ci": [
+        0.9662244695197068,
+        0.9948030382967227
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 69903.34666666666,
+      "coverage": 0.9983439488342488,
+      "refused": 0,
+      "steps": 32.67,
+      "distance": {
+       "mean": 1347.8267606148154,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 291,
+       "share": 0.97,
+       "ci": [
+        0.9439774605957181,
+        0.9841381462680938
+       ]
+      },
+      "stopped": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 7,
+       "share": 0.023333333333333334,
+       "ci": [
+        0.011347660237010695,
+        0.047371972518130384
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 7,
+       "share": 0.023333333333333334,
+       "ci": [
+        0.011347660237010695,
+        0.047371972518130384
+       ]
+      },
+      "area": 68817.24,
+      "coverage": 0.9920968694828565,
+      "refused": 0,
+      "steps": 34.32666666666667,
+      "distance": {
+       "mean": 1351.077872117354,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 30.81183059470538,
+       "ci": [
+        15.763449256007346,
+        47.37897548830922
+       ],
+       "n": 291,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.4033333333333333,
+       "changed": 1.15,
+       "skippedNearExplorer": 15,
+       "racesChanged": 203
+      },
+      "plainRuleWouldHaveWon": 2
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 197,
+       "share": 0.6566666666666666,
+       "ci": [
+        0.601259803738608,
+        0.7081120652159959
+       ]
+      },
+      "stopped": {
+       "count": 97,
+       "share": 0.3233333333333333,
+       "ci": [
+        0.27292539570782065,
+        0.37820845419443444
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 6,
+       "share": 0.02,
+       "ci": [
+        0.009197631503835551,
+        0.04293962106078204
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 6,
+       "share": 0.02,
+       "ci": [
+        0.009197631503835551,
+        0.04293962106078204
+       ]
+      },
+      "area": 70428.30666666667,
+      "coverage": 0.9935217532261269,
+      "refused": 0,
+      "steps": 35.43,
+      "distance": {
+       "mean": 1307.3350611319827,
+       "n": 141
+      },
+      "vsUnchanged": {
+       "diff": 32.246205537288176,
+       "ci": [
+        18.325799384157314,
+        48.5252869110671
+       ],
+       "n": 196,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.6433333333333335,
+       "changed": 2.993333333333333,
+       "skippedNearExplorer": 0,
+       "racesChanged": 292
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 243,
+       "share": 0.81,
+       "ci": [
+        0.7617962077665443,
+        0.8503651499521403
+       ]
+      },
+      "stopped": {
+       "count": 49,
+       "share": 0.16333333333333333,
+       "ci": [
+        0.12580643293191063,
+        0.20937316782521698
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 8,
+       "share": 0.02666666666666667,
+       "ci": [
+        0.013573069738659564,
+        0.051728943207005
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 8,
+       "share": 0.02666666666666667,
+       "ci": [
+        0.013573069738659564,
+        0.051728943207005
+       ]
+      },
+      "area": 69644.97333333333,
+      "coverage": 0.9927805385836372,
+      "refused": 0,
+      "steps": 35.39,
+      "distance": {
+       "mean": 1323.2893526328533,
+       "n": 198
+      },
+      "vsUnchanged": {
+       "diff": 33.194572627524934,
+       "ci": [
+        18.136041993720635,
+        50.1563501833235
+       ],
+       "n": 242,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.5166666666666666,
+       "changed": 2.05,
+       "skippedNearExplorer": 8,
+       "racesChanged": 265
+      },
+      "plainRuleWouldHaveWon": 1
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {
+      "open_route": 1,
+      "sealed_off": 1
+     },
+     "smash": {
+      "behind_gone_wall": 96,
+      "open_route": 1
+     },
+     "both": {
+      "behind_gone_wall": 49
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 272,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 0
+      },
+      "sealed_off": {
+       "n": 1,
+       "medianUnseenPx": 52476,
+       "onlyRubbleUnseen": 0,
+       "withFrontierInView": 0
+      }
+     },
+     "smash": {
+      "behind_gone_wall": {
+       "n": 96,
+       "medianUnseenPx": 1024.0,
+       "onlyRubbleUnseen": 96,
+       "withFrontierInView": 13
+      },
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 1284,
+       "onlyRubbleUnseen": 1,
+       "withFrontierInView": 1
+      }
+     },
+     "both": {
+      "behind_gone_wall": {
+       "n": 49,
+       "medianUnseenPx": 1024,
+       "onlyRubbleUnseen": 49,
+       "withFrontierInView": 4
+      }
+     }
+    }
+   }
+  },
+  "hdplanner100": {
+   "sensorPx": 100,
+   "sizeMB": 7.21,
+   "params": 1730560,
+   "decisionMs": 12.02,
+   "networkMs": 5.61,
+   "modelSha256": "5f279d64f71a9da30ce67c71a44c34d118f1bf4b9b07dbca07deaa357a9cef76",
+   "minUtility": null,
+   "date": "2026-12-25T14:29:32+05:00",
+   "commit": "f5a91a8",
+   "mapped": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 297,
+       "share": 0.99,
+       "ci": [
+        0.9710165064181933,
+        0.9965933815887595
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "area": 69881.30666666667,
+      "coverage": 0.9980370931238273,
+      "refused": 0,
+      "steps": 27.81,
+      "distance": {
+       "mean": 1195.8757345698016,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 291,
+       "share": 0.97,
+       "ci": [
+        0.9439774605957181,
+        0.9841381462680938
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 9,
+       "share": 0.03,
+       "ci": [
+        0.015861853731906215,
+        0.05602253940428184
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 9,
+       "share": 0.03,
+       "ci": [
+        0.015861853731906215,
+        0.05602253940428184
+       ]
+      },
+      "area": 68914.82666666666,
+      "coverage": 0.9901638218045598,
+      "refused": 0,
+      "steps": 30.03,
+      "distance": {
+       "mean": 1186.5180196044969,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 18.417929363090956,
+       "ci": [
+        7.701763083473907,
+        29.9523312579994
+       ],
+       "n": 291,
+       "clear": true
+      },
+      "edits": {
+       "due": 2.9033333333333333,
+       "changed": 0.98,
+       "skippedNearExplorer": 14,
+       "racesChanged": 178
+      },
+      "plainRuleWouldHaveWon": 3
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 298,
+       "share": 0.9933333333333333,
+       "ci": [
+        0.9760224165389365,
+        0.9981698516585397
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 2,
+       "share": 0.006666666666666667,
+       "ci": [
+        0.0018301483414602509,
+        0.02397758346106338
+       ]
+      },
+      "area": 70286.14666666667,
+      "coverage": 0.9939393498506898,
+      "refused": 0,
+      "steps": 27.62,
+      "distance": {
+       "mean": 1203.89977098538,
+       "n": 293
+      },
+      "vsUnchanged": {
+       "diff": 4.620951809436855,
+       "ci": [
+        -1.7996394767703137,
+        10.93039693624577
+       ],
+       "n": 297,
+       "clear": false
+      },
+      "edits": {
+       "due": 2.8733333333333335,
+       "changed": 2.3733333333333335,
+       "skippedNearExplorer": 0,
+       "racesChanged": 281
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 296,
+       "share": 0.9866666666666667,
+       "ci": [
+        0.9662244695197068,
+        0.9948030382967227
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 69768.44,
+      "coverage": 0.9931163739401986,
+      "refused": 0,
+      "steps": 28.466666666666665,
+      "distance": {
+       "mean": 1196.622835392923,
+       "n": 277
+      },
+      "vsUnchanged": {
+       "diff": 13.486663766509656,
+       "ci": [
+        4.698040128678629,
+        22.951358038576966
+       ],
+       "n": 295,
+       "clear": true
+      },
+      "edits": {
+       "due": 2.9,
+       "changed": 1.7133333333333334,
+       "skippedNearExplorer": 7,
+       "racesChanged": 240
+      },
+      "plainRuleWouldHaveWon": 1
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {},
+     "smash": {},
+     "both": {}
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {},
+     "smash": {},
+     "both": {}
+    }
+   },
+   "strict": {
+    "conditions": {
+     "unchanged": {
+      "n": 300,
+      "explored": {
+       "count": 297,
+       "share": 0.99,
+       "ci": [
+        0.9710165064181933,
+        0.9965933815887595
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "area": 69881.30666666667,
+      "coverage": 0.9980370931238273,
+      "refused": 0,
+      "steps": 27.81,
+      "distance": {
+       "mean": 1195.8757345698016,
+       "n": 292
+      },
+      "vsUnchanged": null,
+      "edits": {
+       "due": 0.0,
+       "changed": 0.0,
+       "skippedNearExplorer": 0,
+       "racesChanged": 0
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "drop": {
+      "n": 300,
+      "explored": {
+       "count": 291,
+       "share": 0.97,
+       "ci": [
+        0.9439774605957181,
+        0.9841381462680938
+       ]
+      },
+      "stopped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 9,
+       "share": 0.03,
+       "ci": [
+        0.015861853731906215,
+        0.05602253940428184
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 9,
+       "share": 0.03,
+       "ci": [
+        0.015861853731906215,
+        0.05602253940428184
+       ]
+      },
+      "area": 68914.82666666666,
+      "coverage": 0.9901638218045598,
+      "refused": 0,
+      "steps": 30.03,
+      "distance": {
+       "mean": 1186.5180196044969,
+       "n": 250
+      },
+      "vsUnchanged": {
+       "diff": 18.417929363090956,
+       "ci": [
+        7.701763083473907,
+        29.9523312579994
+       ],
+       "n": 291,
+       "clear": true
+      },
+      "edits": {
+       "due": 2.9033333333333333,
+       "changed": 0.98,
+       "skippedNearExplorer": 14,
+       "racesChanged": 178
+      },
+      "plainRuleWouldHaveWon": 3
+     },
+     "smash": {
+      "n": 300,
+      "explored": {
+       "count": 210,
+       "share": 0.7,
+       "ci": [
+        0.6458824748529249,
+        0.7490603365784844
+       ]
+      },
+      "stopped": {
+       "count": 87,
+       "share": 0.29,
+       "ci": [
+        0.24156454574556446,
+        0.34374550225145567
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 3,
+       "share": 0.01,
+       "ci": [
+        0.003406618411240462,
+        0.02898349358180666
+       ]
+      },
+      "area": 70347.45333333334,
+      "coverage": 0.9934517813945544,
+      "refused": 0,
+      "steps": 30.096666666666668,
+      "distance": {
+       "mean": 1146.2036407144653,
+       "n": 141
+      },
+      "vsUnchanged": {
+       "diff": 15.780632547223192,
+       "ci": [
+        7.823158372507877,
+        24.998734454693906
+       ],
+       "n": 209,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.21,
+       "changed": 2.6533333333333333,
+       "skippedNearExplorer": 0,
+       "racesChanged": 281
+      },
+      "plainRuleWouldHaveWon": 0
+     },
+     "both": {
+      "n": 300,
+      "explored": {
+       "count": 247,
+       "share": 0.8233333333333334,
+       "ci": [
+        0.7761675875054312,
+        0.8623232909753473
+       ]
+      },
+      "stopped": {
+       "count": 49,
+       "share": 0.16333333333333333,
+       "ci": [
+        0.12580643293191063,
+        0.20937316782521698
+       ]
+      },
+      "trapped": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "stuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "limit": {
+       "count": 0,
+       "share": 0.0,
+       "ci": [
+        8.673617379884035e-19,
+        0.012642971421476655
+       ]
+      },
+      "everStuck": {
+       "count": 4,
+       "share": 0.013333333333333334,
+       "ci": [
+        0.005196961703277308,
+        0.0337755304802933
+       ]
+      },
+      "area": 69792.61333333333,
+      "coverage": 0.9932557390117152,
+      "refused": 0,
+      "steps": 29.633333333333333,
+      "distance": {
+       "mean": 1156.3788250366285,
+       "n": 198
+      },
+      "vsUnchanged": {
+       "diff": 18.89266311152351,
+       "ci": [
+        9.760706439869717,
+        29.145209771527153
+       ],
+       "n": 246,
+       "clear": true
+      },
+      "edits": {
+       "due": 3.06,
+       "changed": 1.8,
+       "skippedNearExplorer": 9,
+       "racesChanged": 240
+      },
+      "plainRuleWouldHaveWon": 1
+     }
+    },
+    "stoppedWhy": {
+     "unchanged": {},
+     "drop": {},
+     "smash": {
+      "behind_gone_wall": 85,
+      "open_route": 2
+     },
+     "both": {
+      "behind_gone_wall": 48,
+      "open_route": 1
+     }
+    },
+    "stoppedDetail": {
+     "unchanged": {},
+     "drop": {},
+     "smash": {
+      "behind_gone_wall": {
+       "n": 85,
+       "medianUnseenPx": 1024,
+       "onlyRubbleUnseen": 85,
+       "withFrontierInView": 8
+      },
+      "open_route": {
+       "n": 2,
+       "medianUnseenPx": 1794.0,
+       "onlyRubbleUnseen": 2,
+       "withFrontierInView": 2
+      }
+     },
+     "both": {
+      "behind_gone_wall": {
+       "n": 48,
+       "medianUnseenPx": 768.0,
+       "onlyRubbleUnseen": 48,
+       "withFrontierInView": 2
+      },
+      "open_route": {
+       "n": 1,
+       "medianUnseenPx": 2752,
+       "onlyRubbleUnseen": 1,
+       "withFrontierInView": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ "pairs": {
+  "mapped": {
+   "unchanged": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 44.550558649302786,
+      "ci": [
+       25.63602620454128,
+       64.5837945548608
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.006666666666666667,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -126.44453926681271,
+      "ci": [
+       -151.17419383994496,
+       -100.08413803508591
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.01,
+      "ci": [
+       -0.0033333333333333335,
+       0.02666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 25.506486778201094,
+      "ci": [
+       1.5320924863136545,
+       50.983574072556515
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.006666666666666667,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -170.99509791611527,
+      "ci": [
+       -192.96094989832727,
+       -148.3019832855001
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.01,
+       0.023333333333333334
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -19.04407187110169,
+      "ci": [
+       -38.796911892383456,
+       0.9780084149676975
+      ],
+      "n": 292,
+      "clear": false
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.01,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 151.95102604501383,
+      "ci": [
+       131.9878528707558,
+       171.99668939814364
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.0033333333333333335,
+      "ci": [
+       -0.016666666666666666,
+       0.006666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "drop": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 33.34881567380714,
+      "ci": [
+       9.372992318163437,
+       58.490673592164214
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.10666666666666667,
+      "ci": [
+       0.07,
+       0.14666666666666667
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -131.71044648883566,
+      "ci": [
+       -160.87763366277107,
+       -101.63738349082192
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.016666666666666666,
+       0.03
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 32.84940602402127,
+      "ci": [
+       2.7498713572920033,
+       64.91096591605181
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.016666666666666666,
+       0.03
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -165.0592621626426,
+      "ci": [
+       -193.1858430789942,
+       -137.6492419380731
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.1,
+      "ci": [
+       -0.14333333333333334,
+       -0.06
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -0.49940964978585156,
+      "ci": [
+       -25.1994489037277,
+       24.633059370361632
+      ],
+      "n": 250,
+      "clear": false
+     },
+     "explored": {
+      "diff": -0.1,
+      "ci": [
+       -0.14333333333333334,
+       -0.06
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 164.55985251285688,
+      "ci": [
+       139.97571819167067,
+       189.24691896432293
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0,
+      "ci": [
+       -0.016666666666666666,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "smash": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 46.239274569467774,
+      "ci": [
+       26.990675323819854,
+       66.20340306568193
+      ],
+      "n": 293,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.006666666666666667,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -130.62799235768642,
+      "ci": [
+       -157.3391265699566,
+       -104.08863886952743
+      ],
+      "n": 293,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.006666666666666667,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 26.769561606123556,
+      "ci": [
+       0.7245389515640122,
+       53.2815360818456
+      ],
+      "n": 293,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.006666666666666667,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -176.86726692715422,
+      "ci": [
+       -200.2218326465634,
+       -153.43295485074802
+      ],
+      "n": 293,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.01,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -19.4697129633442,
+      "ci": [
+       -41.61185415772375,
+       1.8271183909857587
+      ],
+      "n": 293,
+      "clear": false
+     },
+     "explored": {
+      "diff": 0.0,
+      "ci": [
+       -0.013333333333333334,
+       0.013333333333333334
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 157.39755396381005,
+      "ci": [
+       137.64896293274708,
+       177.73769103460242
+      ],
+      "n": 293,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.0033333333333333335,
+      "ci": [
+       -0.016666666666666666,
+       0.006666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "both": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 37.79025785811219,
+      "ci": [
+       15.622705519722848,
+       61.66441667111717
+      ],
+      "n": 277,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.04666666666666667,
+      "ci": [
+       0.023333333333333334,
+       0.07333333333333333
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -130.09647025330835,
+      "ci": [
+       -156.32903824867424,
+       -102.61642748398722
+      ],
+      "n": 277,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.013333333333333334,
+      "ci": [
+       -0.0033333333333333335,
+       0.03333333333333333
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 30.86083165299965,
+      "ci": [
+       3.1932995629648233,
+       60.14671864783765
+      ],
+      "n": 277,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.01,
+       0.023333333333333334
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -167.88672811142047,
+      "ci": [
+       -193.84082030967645,
+       -141.71700636700157
+      ],
+      "n": 277,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.03333333333333333,
+      "ci": [
+       -0.06333333333333334,
+       -0.0033333333333333335
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -6.929426205112528,
+      "ci": [
+       -31.235799508739337,
+       17.33447551960965
+      ],
+      "n": 277,
+      "clear": false
+     },
+     "explored": {
+      "diff": -0.04,
+      "ci": [
+       -0.06666666666666667,
+       -0.013333333333333334
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 160.95730190630806,
+      "ci": [
+       139.65754918992926,
+       182.83904604336243
+      ],
+      "n": 277,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.006666666666666667,
+      "ci": [
+       -0.02,
+       0.006666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ]
+  },
+  "strict": {
+   "unchanged": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 44.550558649302786,
+      "ci": [
+       25.63602620454128,
+       64.5837945548608
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.006666666666666667,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -126.44453926681271,
+      "ci": [
+       -151.17419383994496,
+       -100.08413803508591
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.01,
+      "ci": [
+       -0.0033333333333333335,
+       0.02666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 25.506486778201094,
+      "ci": [
+       1.5320924863136545,
+       50.983574072556515
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.006666666666666667,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -170.99509791611527,
+      "ci": [
+       -192.96094989832727,
+       -148.3019832855001
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.01,
+       0.023333333333333334
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -19.04407187110169,
+      "ci": [
+       -38.796911892383456,
+       0.9780084149676975
+      ],
+      "n": 292,
+      "clear": false
+     },
+     "explored": {
+      "diff": 0.0033333333333333335,
+      "ci": [
+       -0.01,
+       0.02
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 151.95102604501383,
+      "ci": [
+       131.9878528707558,
+       171.99668939814364
+      ],
+      "n": 292,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.0033333333333333335,
+      "ci": [
+       -0.016666666666666666,
+       0.006666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "drop": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 33.34881567380714,
+      "ci": [
+       9.372992318163437,
+       58.490673592164214
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.10666666666666667,
+      "ci": [
+       0.07,
+       0.14666666666666667
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -131.71044648883566,
+      "ci": [
+       -160.87763366277107,
+       -101.63738349082192
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.016666666666666666,
+       0.03
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 32.84940602402127,
+      "ci": [
+       2.7498713572920033,
+       64.91096591605181
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.016666666666666666,
+       0.03
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -165.0592621626426,
+      "ci": [
+       -193.1858430789942,
+       -137.6492419380731
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.1,
+      "ci": [
+       -0.14333333333333334,
+       -0.06
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -0.49940964978585156,
+      "ci": [
+       -25.1994489037277,
+       24.633059370361632
+      ],
+      "n": 250,
+      "clear": false
+     },
+     "explored": {
+      "diff": -0.1,
+      "ci": [
+       -0.14333333333333334,
+       -0.06
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 164.55985251285688,
+      "ci": [
+       139.97571819167067,
+       189.24691896432293
+      ],
+      "n": 250,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.0,
+      "ci": [
+       -0.016666666666666666,
+       0.016666666666666666
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "smash": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 53.311727670664325,
+      "ci": [
+       23.690473084509744,
+       84.47973653988582
+      ],
+      "n": 141,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.07666666666666666,
+      "ci": [
+       0.02666666666666667,
+       0.12666666666666668
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -118.35525566589807,
+      "ci": [
+       -156.48734372571008,
+       -79.01801543249725
+      ],
+      "n": 141,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.02,
+      "ci": [
+       -0.02666666666666667,
+       0.06666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 42.7761647516192,
+      "ci": [
+       6.511122614907267,
+       82.20380630358947
+      ],
+      "n": 141,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.023333333333333334,
+      "ci": [
+       -0.07333333333333333,
+       0.02666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -171.66698333656228,
+      "ci": [
+       -204.42188104214216,
+       -139.19328167442137
+      ],
+      "n": 141,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.056666666666666664,
+      "ci": [
+       -0.11,
+       -0.0033333333333333335
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -10.535562919045123,
+      "ci": [
+       -43.84723142600428,
+       22.423779365697815
+      ],
+      "n": 141,
+      "clear": false
+     },
+     "explored": {
+      "diff": -0.1,
+      "ci": [
+       -0.15333333333333332,
+       -0.04666666666666667
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 161.13142041751726,
+      "ci": [
+       131.23426798431055,
+       192.09003654828723
+      ],
+      "n": 141,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.043333333333333335,
+      "ci": [
+       -0.09,
+       0.0
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ],
+   "both": [
+    {
+     "a": "ariadne",
+     "b": "large",
+     "distance": {
+      "diff": 49.23639689938013,
+      "ci": [
+       22.766136728142044,
+       78.62545480994048
+      ],
+      "n": 198,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.05,
+      "ci": [
+       0.006666666666666667,
+       0.09333333333333334
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -121.57893800410352,
+      "ci": [
+       -152.53945166764643,
+       -89.44535845100374
+      ],
+      "n": 198,
+      "clear": true
+     },
+     "explored": {
+      "diff": 0.006666666666666667,
+      "ci": [
+       -0.03333333333333333,
+       0.04666666666666667
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "ariadne",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 45.331589592122285,
+      "ci": [
+       10.784034458007728,
+       81.55766691299422
+      ],
+      "n": 198,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.006666666666666667,
+      "ci": [
+       -0.04666666666666667,
+       0.03333333333333333
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner",
+     "distance": {
+      "diff": -170.81533490348352,
+      "ci": [
+       -200.8030232622346,
+       -141.36382225844292
+      ],
+      "n": 198,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.043333333333333335,
+      "ci": [
+       -0.08666666666666667,
+       0.0
+      ],
+      "n": 300,
+      "clear": false
+     }
+    },
+    {
+     "a": "large",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": -3.904807307257848,
+      "ci": [
+       -31.130550718140356,
+       22.66977236180039
+      ],
+      "n": 198,
+      "clear": false
+     },
+     "explored": {
+      "diff": -0.056666666666666664,
+      "ci": [
+       -0.1,
+       -0.01
+      ],
+      "n": 300,
+      "clear": true
+     }
+    },
+    {
+     "a": "hdplanner",
+     "b": "hdplanner100",
+     "distance": {
+      "diff": 166.9105275962257,
+      "ci": [
+       140.5665338943329,
+       194.16225041105957
+      ],
+      "n": 198,
+      "clear": true
+     },
+     "explored": {
+      "diff": -0.013333333333333334,
+      "ci": [
+       -0.05,
+       0.023333333333333334
+      ],
+      "n": 300,
+      "clear": false
+     }
+    }
+   ]
+  }
+ },
+ "claims": [
+  {
+   "explorer": "ariadne",
+   "paper": "Cao et al., ARiADNE, ICRA 2023",
+   "ref": "arXiv 2301.11575v1, p. 5, Table I, row 'random'",
+   "quantity": "trajectory length to complete exploration, mean",
+   "value": 1204,
+   "spread": 378,
+   "unit": "px",
+   "setting": "100 'random' test scenarios; 640 x 480 grid, sensor range 80; explored means more than 99% of the ground truth (p. 4)",
+   "comparable": "roughly",
+   "why": "Same map size and sensor range, but other mazes (theirs are 100 scenarios, ours 300 drawn from the released test folder) and a looser finish: 99% of the free space, ours all but 250 pixels. The unit is not stated in this table; the authors' next paper calls the same 1204 pixels."
+  },
+  {
+   "explorer": "ariadne",
+   "paper": "Cao et al., ARiADNE, ICRA 2023",
+   "ref": "arXiv 2301.11575v1, p. 5, Table I, rows 'easy', 'medium', 'complex'",
+   "quantity": "trajectory length by test set, mean",
+   "value": [
+    663,
+    1130,
+    1599
+   ],
+   "spread": [
+    257,
+    334,
+    363
+   ],
+   "unit": "px",
+   "setting": "100 scenarios per set; 640 x 480, sensor range 80, more than 99% explored",
+   "comparable": false,
+   "why": "Our mazes are not split into these three sets."
+  },
+  {
+   "explorer": "large",
+   "paper": "Cao et al., Large-Scale Robot Exploration, RA-L 2024",
+   "ref": "arXiv 2403.10833v1, p. 5, Table I, column 'Ours'",
+   "quantity": "distance, mean",
+   "value": 1118,
+   "spread": 321,
+   "unit": "px",
+   "setting": "100 small-scale test environments; 640 x 480 grid, sensor range 80, more than 99% of free area explored (p. 5)",
+   "comparable": "roughly",
+   "why": "Same map size and sensor range, other mazes and a looser finish (99% against all but 250 pixels)."
+  },
+  {
+   "explorer": "hdplanner",
+   "paper": "Liang et al., HDPlanner, RA-L 2025",
+   "ref": "arXiv 2408.03768v1, p. 6, Table I (benchmark: 300 maps, p. 5)",
+   "quantity": "total travel distance, mean",
+   "value": 221.3,
+   "spread": 61.6,
+   "unit": "m",
+   "setting": "300 maps from Chen et al.; sensor range 20 m (p. 5); finishing rule and metres per pixel not stated in the paper",
+   "comparable": false,
+   "why": "Given in metres with no pixel scale in the paper (the authors' code uses 0.4 m per pixel of a half-size map), at their own sensor range (compare our 100 px row only), on a different set of maps. Our HDPlanner also differs from their code in four deliberate ways."
+  },
+  {
+   "explorer": "hdplanner",
+   "paper": "Liang et al., HDPlanner, RA-L 2025",
+   "ref": "arXiv 2408.03768v1, p. 6, Table I",
+   "quantity": "ARiADNE's distance in the same table",
+   "value": 239.3,
+   "spread": 66.4,
+   "unit": "m",
+   "setting": "as above; the paper reports HDPlanner 7.5% shorter than ARiADNE",
+   "comparable": "ratio only",
+   "why": "Metres on their maps and at their sensor range. Only the ordering and the ratio can be set beside ours."
+  }
+ ]
+}

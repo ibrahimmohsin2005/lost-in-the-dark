@@ -1,0 +1,22 @@
+[
+ {"explorer": "ariadne", "paper": "Cao et al., ARiADNE, ICRA 2023", "ref": "arXiv 2301.11575v1, p. 5, Table I, row 'random'",
+  "quantity": "trajectory length to complete exploration, mean", "value": 1204, "spread": 378, "unit": "px",
+  "setting": "100 'random' test scenarios; 640 x 480 grid, sensor range 80; explored means more than 99% of the ground truth (p. 4)",
+  "comparable": "roughly", "why": "Same map size and sensor range, but other mazes (theirs are 100 scenarios, ours 300 drawn from the released test folder) and a looser finish: 99% of the free space, ours all but 250 pixels. The unit is not stated in this table; the authors' next paper calls the same 1204 pixels."},
+ {"explorer": "ariadne", "paper": "Cao et al., ARiADNE, ICRA 2023", "ref": "arXiv 2301.11575v1, p. 5, Table I, rows 'easy', 'medium', 'complex'",
+  "quantity": "trajectory length by test set, mean", "value": [663, 1130, 1599], "spread": [257, 334, 363], "unit": "px",
+  "setting": "100 scenarios per set; 640 x 480, sensor range 80, more than 99% explored", "comparable": false,
+  "why": "Our mazes are not split into these three sets."},
+ {"explorer": "large", "paper": "Cao et al., Large-Scale Robot Exploration, RA-L 2024", "ref": "arXiv 2403.10833v1, p. 5, Table I, column 'Ours'",
+  "quantity": "distance, mean", "value": 1118, "spread": 321, "unit": "px",
+  "setting": "100 small-scale test environments; 640 x 480 grid, sensor range 80, more than 99% of free area explored (p. 5)",
+  "comparable": "roughly", "why": "Same map size and sensor range, other mazes and a looser finish (99% against all but 250 pixels)."},
+ {"explorer": "hdplanner", "paper": "Liang et al., HDPlanner, RA-L 2025", "ref": "arXiv 2408.03768v1, p. 6, Table I (benchmark: 300 maps, p. 5)",
+  "quantity": "total travel distance, mean", "value": 221.3, "spread": 61.6, "unit": "m",
+  "setting": "300 maps from Chen et al.; sensor range 20 m (p. 5); finishing rule and metres per pixel not stated in the paper",
+  "comparable": false, "why": "Given in metres with no pixel scale in the paper (the authors' code uses 0.4 m per pixel of a half-size map), at their own sensor range (compare our 100 px row only), on a different set of maps. Our HDPlanner also differs from their code in four deliberate ways."},
+ {"explorer": "hdplanner", "paper": "Liang et al., HDPlanner, RA-L 2025", "ref": "arXiv 2408.03768v1, p. 6, Table I",
+  "quantity": "ARiADNE's distance in the same table", "value": 239.3, "spread": 66.4, "unit": "m",
+  "setting": "as above; the paper reports HDPlanner 7.5% shorter than ARiADNE", "comparable": "ratio only",
+  "why": "Metres on their maps and at their sensor range. Only the ordering and the ratio can be set beside ours."}
+]

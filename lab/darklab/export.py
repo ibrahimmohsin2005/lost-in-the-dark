@@ -71,11 +71,9 @@ class _ExportedBeacon(_Exported):
                             edge_padding_mask.clone(), edge_mask, center_mask)[1]
 
 
-def export(robot_id: str, folder: Path = MODELS) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{robot_id}.onnx"
+def export_network(network: torch.nn.Module, path: Path, beacon: bool = False) -> None:
+    """Write a PolicyNet as the ONNX model darklab.robots.Policy runs."""
     n = 50
-    beacon = robot_id == "hdplanner"
     features, slots = (5, 25) if beacon else (4, 20)
     example = (
         torch.zeros(1, n, features),
@@ -87,11 +85,18 @@ def export(robot_id: str, folder: Path = MODELS) -> Path:
     if beacon:
         example += (torch.zeros(1, 1, slots, dtype=torch.int64), torch.zeros(1, 1, slots, dtype=torch.int64))
     torch.onnx.export(
-        (_ExportedBeacon if beacon else _Exported)(load_network(robot_id)), example, str(path),
+        (_ExportedBeacon if beacon else _Exported)(network), example, str(path),
         opset_version=17, dynamo=False,
         input_names=BEACON_INPUTS if beacon else INPUTS, output_names=["logp"],
         dynamic_axes={"node_inputs": {1: "n"}, "edge_mask": {1: "n", 2: "n"}},
     )
+
+
+def export(robot_id: str, folder: Path = MODELS) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{robot_id}.onnx"
+    export_network(load_network(robot_id), path, beacon=robot_id == "hdplanner")
+    beacon = robot_id == "hdplanner"
     shutil.copyfile(HDPLANNER_LICENCE if beacon else VENDOR / robot_id / "LICENSE",
                     folder / f"LICENSE-{robot_id}.txt")
     return path
