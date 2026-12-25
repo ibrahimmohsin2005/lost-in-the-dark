@@ -7,12 +7,13 @@ import pytest
 import torch
 
 from conftest import LAB, REPO
+from darklab import export
 from darklab.grid import decode, from_png
 from darklab.robots import Policy, run_race
 from darklab.world import FREE_PX
 from test_world import open_maze
 from train import shift_env
-from train.learner import Learner
+from train.learner import RELEASED, Learner, collate
 from train.shift_env import ShiftEnv, critic_graph, split_mazes, training_episode
 
 pytestmark = pytest.mark.skipif(not (LAB / "vendor" / "large").exists(), reason="lab/vendor is absent")
@@ -140,3 +141,75 @@ def test_warmup_moves_the_critics_and_not_the_policy(split):
     assert not torch.equal(critic, learner.q1.initial_embedding.weight)
     learner.train_round()
     assert not torch.equal(policy, learner.policy.initial_embedding.weight)
+
+
+def reference_update(state, batch):
+    """One round of driver.py's updates, written out: the authors' own attention,
+    float masks padded to their 360 nodes, and the critics run twice."""
+    module = export._module("reference_model", export.VENDOR / "large" / "model.py")
+    policy = module.PolicyNet(4, 128)
+    q1, q2, t1, t2 = (module.QNet(4, 128) for _ in range(4))
+    for net, key in ((policy, "policy_model"), (q1, "q_net1_model"), (q2, "q_net2_model"),
+                     (t1, "q_net1_model"), (t2, "q_net2_model")):
+        net.load_state_dict(state[key])
+    log_alpha = state["log_alpha"].detach().clone().requires_grad_()
+    optimizers = [torch.optim.Adam(p, lr=lr) for p, lr in
+                  ((policy.parameters(), 1e-5), (q1.parameters(), 1e-5), (q2.parameters(), 1e-5), ([log_alpha], 1e-4))]
+    for optimizer, key in zip(optimizers, ("policy", "q_net1", "q_net2", "log_alpha")):
+        optimizer.load_state_dict(state[f"{key}_optimizer"])
+
+    def inputs(views):
+        nodes, edges, current, node_mask, padding, edge_mask = collate(views, 360)
+        return nodes, edges, current, node_mask, padding.clone(), edge_mask.float()
+
+    obs, after = [t.now.policy for t in batch], [t.after.policy for t in batch]
+    critic, next_critic = [t.now.critic for t in batch], [t.after.critic for t in batch]
+    action = torch.tensor([t.action for t in batch])[:, None, None]
+    reward = torch.tensor([t.reward for t in batch])[:, None, None]
+    done = torch.tensor([int(t.done) for t in batch])[:, None, None]
+    losses = []
+    with torch.no_grad():
+        q = torch.min(q1(*inputs(critic))[0], q2(*inputs(critic))[0])
+    logp = policy(*inputs(obs))
+    loss = torch.sum(logp.exp().unsqueeze(2) * (log_alpha.exp().detach() * logp.unsqueeze(2) - q), dim=1).mean()
+    optimizers[0].zero_grad()
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(policy.parameters(), 100)
+    optimizers[0].step()
+    losses.append(loss.item())
+    with torch.no_grad():
+        next_logp = policy(*inputs(after))
+        next_q = torch.min(t1(*inputs(next_critic))[0], t2(*inputs(next_critic))[0])
+        value = torch.sum(next_logp.unsqueeze(2).exp() * (next_q - log_alpha.exp() * next_logp.unsqueeze(2)),
+                          dim=1).unsqueeze(1)
+        target = reward + (1 - done) * value
+    for net, optimizer in ((q1, optimizers[1]), (q2, optimizers[2])):
+        loss = torch.nn.functional.mse_loss(torch.gather(net(*inputs(critic))[0], 1, action), target)
+        optimizer.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(net.parameters(), 20000)
+        optimizer.step()
+        losses.append(loss.item())
+    alpha_loss = -(log_alpha * ((logp * logp.exp()).sum(dim=-1).detach() + 0.05 * np.log(20))).mean()
+    optimizers[3].zero_grad()
+    alpha_loss.backward()
+    optimizers[3].step()
+    return losses, {"policy": policy, "q1": q1, "q2": q2}, log_alpha
+
+
+def test_the_faster_update_is_the_authors_update(split):
+    learner = Learner(device="cpu", minimum_buffer=8, batch=8, updates=1, warmup=0)
+    env = ShiftEnv(from_png(split[0][1]), shift_env.edit_plan(random.Random(5)), limit=30)
+    learner.add(env.rollout(learner.policy, torch.Generator().manual_seed(1)))
+    sampler = random.Random()
+    sampler.setstate(learner._sampler.getstate())
+    batch = [learner.buffer[i] for i in sampler.sample(range(len(learner.buffer)), 8)]
+    losses, nets, log_alpha = reference_update(torch.load(RELEASED, map_location="cpu", weights_only=True), batch)
+
+    stats = learner.train_round()
+    assert [stats[k] for k in ("policy_loss", "q1_loss", "q2_loss")] == pytest.approx(losses, rel=1e-5)
+    for name, net in nets.items():
+        ours = getattr(learner, name).state_dict()
+        for key, value in net.state_dict().items():
+            assert torch.allclose(ours[key], value, rtol=0, atol=2e-6), (name, key)
+    assert learner.log_alpha.item() == pytest.approx(log_alpha.item(), abs=1e-6)

@@ -26,6 +26,7 @@ TRAIN_MAPS = LAB / "vendor" / "large" / "DungeonMaps" / "train"
 EVAL_MAPS = LAB / "vendor" / "ariadne" / "DungeonMaps" / "test"
 GALLERY = LAB.parent / "site" / "public" / "data" / "gallery.json"
 EVAL_IDS = LAB / "eval" / "eval_ids.json"
+SPLIT = LAB / "train" / "split.json"
 
 SEED = 2026
 HELD_BACK = 200
@@ -40,7 +41,13 @@ def maze_hash(maze: Maze) -> str:
 @cache
 def split_mazes() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     """(training, held back). One file per distinct maze; none in the gallery or
-    the evaluation set."""
+    the evaluation set.
+
+    The upload for Colab has no gallery or evaluation mazes, so it carries the
+    result in split.json instead (train/make_zip.py)."""
+    if SPLIT.exists():
+        names = json.loads(SPLIT.read_text())
+        return tuple(tuple(TRAIN_MAPS / name for name in names[key]) for key in ("training", "held_back"))
     excluded = {maze_hash(decode(entry["code"])) for entry in json.loads(GALLERY.read_text())}
     excluded |= {maze_hash(from_png(EVAL_MAPS / name)) for name in json.loads(EVAL_IDS.read_text())["mazes"]}
     unique: dict[str, Path] = {}

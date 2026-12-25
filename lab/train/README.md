@@ -9,10 +9,19 @@ walls change mid-run. Run from `lab/`, with `lab/vendor` fetched.
     python -m train.run --episodes 10000 --resume  # validates every 2000
     python -m train.validate --tag after --checkpoint train/out/checkpoint.pth
 
-Everything goes to `train/out/` (not in git): `checkpoint.pth` (every 20 minutes
-and on stop), `best.pth`, `train.jsonl`, `validation-*.json`. Ctrl-C stops and
-saves. A resume keeps the networks, optimisers, alpha and counters; the replay
+Everything goes to `train/out/` (not in git): `checkpoint.pth` (every 8 minutes
+and on stop), `best.pth`, `train.jsonl`, `validation-*.json` and the policy of
+every version checked (`policy-ep*.onnx`). Ctrl-C saves and ends within seconds. A resume keeps the networks, optimisers, alpha and counters; the replay
 buffer refills first.
+
+## On Colab
+
+    python -m train.make_zip    # writes train/out/ours-training.zip (68 MB)
+
+Upload the zip to a Google Drive folder `lost-in-the-dark/`, open `colab.ipynb`
+in Colab and Run all. The zip holds `darklab`, `train`, the authors' `model.py`,
+licence and checkpoint, and the 5,601 maze pictures with the split already made
+(`split.json`), so it needs nothing from this repository.
 
 ## Taken from the authors unchanged
 
@@ -47,7 +56,11 @@ released `driver.py` has no scheduler.
 - Batches are padded to the largest graph in them (a multiple of 32), not to 360.
   Padding is masked, so this changes speed only.
 - **Warm-up:** the first 256 updates train the critics only.
-- Plain `multiprocessing` instead of Ray: 5 collectors and 1 learner.
+- Plain `multiprocessing` instead of Ray: one collector per processor (2 to 8)
+  and one learner. One episode more than there are collectors is in flight.
+- For speed, with the same results (`tests/test_shift_env.py` compares one
+  update with the authors' on CPU): the attention mask is one boolean tensor
+  (`attention.py`), and each critic is run once per update, not twice.
 
 ## Measures
 

@@ -4,12 +4,15 @@ start from. Additions: a critic-only warm-up, and saving that can resume."""
 import os
 import random
 from collections import deque
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from darklab.export import CHECKPOINTS, VENDOR, _module
+from train import attention
 from train.shift_env import Transition, View
 
 # parameter.py
@@ -32,22 +35,22 @@ def pick_device() -> str:
 
 
 def networks() -> tuple:
-    """The authors' PolicyNet and QNet classes."""
+    """The authors' PolicyNet and QNet classes, with the cheaper attention mask."""
     module = _module("large_train_model", VENDOR / "large" / "model.py")
+    module.MultiHeadAttention.forward = attention.forward
     return module.PolicyNet, module.QNet
 
 
-def collate(views: list[View], device: str) -> tuple:
+def collate(views: list[View], multiple: int = 8) -> tuple:
     """The network's arguments for a batch, padded to its largest graph.
 
     Padded nodes are masked out, so the padding length changes nothing (the
     authors always pad to 360).
     """
-    # A few fixed lengths, so that MPS does not compile a new graph per batch.
-    size, n = len(views), -32 * (-max(len(v.nodes) for v in views) // 32)
+    size, n = len(views), -multiple * (-max(len(v.nodes) for v in views) // multiple)
     nodes = np.zeros((size, n, 4), dtype=np.float32)
     node_mask = np.ones((size, 1, n), dtype=np.int64)
-    edge_mask = np.ones((size, n, n), dtype=np.float32)
+    edge_mask = np.ones((size, n, n), dtype=bool)
     for i, view in enumerate(views):
         k = len(view.nodes)
         nodes[i, :k] = view.nodes
@@ -56,7 +59,7 @@ def collate(views: list[View], device: str) -> tuple:
     current = np.array([v.current for v in views], dtype=np.int64)[:, None, None]
     edges = np.stack([v.edges for v in views])[:, None, :]
     padding = np.stack([v.padding for v in views]).astype(np.int64)[:, None, :]
-    return tuple(torch.from_numpy(a).to(device) for a in (nodes, edges, current, node_mask, padding, edge_mask))
+    return tuple(torch.from_numpy(a) for a in (nodes, edges, current, node_mask, padding, edge_mask))
 
 
 class Learner:
@@ -98,33 +101,56 @@ class Learner:
     def add(self, transitions: list[Transition]) -> None:
         self.buffer.extend(transitions)
 
-    def train_round(self) -> dict | None:
-        """The updates after one finished episode; None while the buffer fills."""
+    def train_round(self, should_stop: Callable[[], bool] = lambda: False) -> dict | None:
+        """The updates after one finished episode; None while the buffer fills
+        (or if asked to stop before the first one)."""
         if len(self.buffer) < max(self.minimum_buffer, self.batch):
             return None
+        picks = [self._sampler.sample(range(len(self.buffer)), self.batch) for _ in range(self.updates)]
+        batches = [[self.buffer[i] for i in picked] for picked in picks]
         stats = None
-        for _ in range(self.updates):
-            picked = self._sampler.sample(range(len(self.buffer)), self.batch)
-            stats = self._update([self.buffer[i] for i in picked])
+        # Each batch is put together while the one before it is being learnt from.
+        with ThreadPoolExecutor(1) as pool:
+            ahead = pool.submit(self._prepare, batches[0])
+            for following in [*batches[1:], None]:
+                prepared = ahead.result()
+                if following is not None:
+                    ahead = pool.submit(self._prepare, following)
+                stats = self._update(prepared)
+                if should_stop():
+                    break
         if self.target_counter > TARGET_EVERY:
             self.target_counter = 1
             self.target1.load_state_dict(self.q1.state_dict())
             self.target2.load_state_dict(self.q2.state_dict())
-        return stats
+        return {name: None if value is None else value.item() for name, value in stats.items()}
 
-    def _update(self, batch: list[Transition]) -> dict:
-        device = self.device
-        obs = collate([t.now.policy for t in batch], device)
-        next_obs = collate([t.after.policy for t in batch], device)
-        critic = collate([t.now.critic for t in batch], device)
-        next_critic = collate([t.after.critic for t in batch], device)
-        action = torch.tensor([t.action for t in batch], device=device)[:, None, None]
-        reward = torch.tensor([t.reward for t in batch], dtype=torch.float32, device=device)[:, None, None]
-        done = torch.tensor([int(t.done) for t in batch], device=device)[:, None, None]
+    def _prepare(self, batch: list[Transition]) -> tuple:
+        """The batch as tensors in ordinary memory (page-locked for a CUDA GPU)."""
+        # A few fixed lengths, so that MPS does not compile a new graph per batch.
+        multiple = 32 if self.device == "mps" else 8
+        graphs = [collate(views, multiple) for views in (
+            [t.now.policy for t in batch], [t.after.policy for t in batch],
+            [t.now.critic for t in batch], [t.after.critic for t in batch])]
+        rest = (torch.tensor([t.action for t in batch])[:, None, None],
+                torch.tensor([t.reward for t in batch], dtype=torch.float32)[:, None, None],
+                torch.tensor([int(t.done) for t in batch])[:, None, None])
+        if self.device == "cuda":
+            graphs = [tuple(a.pin_memory() for a in graph) for graph in graphs]
+        return (*graphs, *rest)
+
+    def _update(self, prepared: tuple) -> dict:
+        def move(a: torch.Tensor) -> torch.Tensor:
+            return a.to(self.device, non_blocking=True)
+
+        obs, next_obs, critic, next_critic = (tuple(map(move, graph)) for graph in prepared[:4])
+        action, reward, done = map(move, prepared[4:])
         warming = self.updates_done < self.warmup
 
-        with torch.no_grad():
-            q_values = torch.min(_q(self.q1, critic), _q(self.q2, critic))
+        # driver.py runs the critics twice on these inputs, before and after the
+        # policy step, which does not touch them. Once is the same.
+        now_q = [_q(self.q1, critic), _q(self.q2, critic)]
+        q_values = torch.min(now_q[0], now_q[1]).detach()
         with torch.set_grad_enabled(not warming):
             logp = _logp(self.policy, obs)
         policy_loss = torch.sum(logp.exp().unsqueeze(2) * (self.log_alpha.exp().detach() * logp.unsqueeze(2)
@@ -144,26 +170,26 @@ class Learner:
             target = reward + GAMMA * (1 - done) * value
 
         losses, norms = [], []
-        for net, optimizer in ((self.q1, self.q1_optimizer), (self.q2, self.q2_optimizer)):
-            loss = torch.nn.functional.mse_loss(torch.gather(_q(net, critic), 1, action), target)
+        for net, optimizer, q in ((self.q1, self.q1_optimizer, now_q[0]), (self.q2, self.q2_optimizer, now_q[1])):
+            loss = torch.nn.functional.mse_loss(torch.gather(q, 1, action), target)
             optimizer.zero_grad()
             loss.backward()
             norms.append(torch.nn.utils.clip_grad_norm_(net.parameters(), max_norm=20000))
             optimizer.step()
-            losses.append(loss)
+            losses.append(loss.detach())
 
-        entropy = (logp * logp.exp()).sum(dim=-1)
+        entropy = (logp * logp.exp()).sum(dim=-1).detach()
         if not warming:
-            alpha_loss = -(self.log_alpha * (entropy.detach() + ENTROPY_TARGET)).mean()
+            alpha_loss = -(self.log_alpha * (entropy + ENTROPY_TARGET)).mean()
             self.log_alpha_optimizer.zero_grad()
             alpha_loss.backward()
             self.log_alpha_optimizer.step()
         self.target_counter += 1
         self.updates_done += 1
-        return {"q1_loss": losses[0].item(), "q2_loss": losses[1].item(), "policy_loss": policy_loss.item(),
-                "entropy": -entropy.mean().item(), "value": value.mean().item(), "batch_reward": reward.mean().item(),
-                "alpha": self.log_alpha.exp().item(), "q_grad_norm": norms[1].item(),
-                "policy_grad_norm": None if policy_norm is None else policy_norm.item()}
+        # Left as tensors: reading a number makes the computer wait for the GPU.
+        return {"q1_loss": losses[0], "q2_loss": losses[1], "policy_loss": policy_loss.detach(),
+                "entropy": -entropy.mean(), "value": value.mean(), "batch_reward": reward.mean(),
+                "alpha": self.log_alpha.exp().detach(), "q_grad_norm": norms[1], "policy_grad_norm": policy_norm}
 
     def save(self, path: str | Path) -> None:
         """Written whole or not at all. The replay buffer is not saved (the
