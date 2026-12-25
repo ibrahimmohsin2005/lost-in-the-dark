@@ -93,17 +93,17 @@ test('beside an explorer the marker is grey and the drop is refused', async ({ p
   const [first] = await page.evaluate(() => window.raceDebug.frame.robots);
   const beside = await screenOf(page, Math.floor(first.x / 16) - 1, Math.floor(first.y / 16) - 1);
   await page.mouse.move(beside.x, beside.y);
-  expect(await marker()).toEqual({ shown: true, grey: true });
+  expect(await marker()).toMatchObject({ shown: true, grey: true });
   const away = await screenOf(page, ...(await seenBlock(page, 1)));
   await page.mouse.move(away.x, away.y);
-  expect(await marker()).toEqual({ shown: true, grey: false });
+  expect(await marker()).toMatchObject({ shown: true, grey: false });
   await page.mouse.click(beside.x, beside.y);
   await expect(page.getByTestId('note')).toHaveText('Too close to an explorer.');
   expect(await effects(page)).toMatchObject({ falling: 0, dust: 0, chunks: 0 });
   // Smashing beside one is allowed, so its marker is not grey.
   await button(page, 'Smash a wall').click();
   await page.mouse.move(beside.x, beside.y);
-  expect(await marker()).toEqual({ shown: true, grey: false });
+  expect(await marker()).toMatchObject({ shown: true, grey: false });
 });
 
 test('on ground nobody has seen, nothing moves whatever is done there', async ({ page }) => {

@@ -74,7 +74,7 @@ test('the right button turns the view with a tool in hand, which stays in hand, 
   const turn = page.getByTestId('turn');
   await expect(turn).toBeHidden();
   await button(page, 'Drop a wall').click();
-  await expect(turn).toContainText('Right-drag');
+  await expect(turn).toHaveText('Right-drag turns, scroll zooms');
   const before = await page.evaluate(() => window.raceDebug.view().position);
   await slip(page, at.x, at.y, 180, 50, 'right');
   expect(await mode(page)).toBe('free');

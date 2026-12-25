@@ -32,10 +32,11 @@ export function createPicker(
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -HEIGHT);
   const hit = new THREE.Vector3();
   /** The top-left cell of the block under the pointer, or null off the board. */
-  const block = (event: PointerEvent) => {
+  const block = (event: { clientX: number; clientY: number }) => {
     const box = canvas.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * 2 - 1;
     const y = 1 - ((event.clientY - box.top) / box.height) * 2;
+    stage.camera.updateMatrixWorld(); // it may have moved since the last frame drawn
     ray.setFromCamera(new THREE.Vector2(x, y), stage.camera);
     if (!ray.ray.intersectPlane(plane, hit)) return null;
     const u = hit.x + COLS / 2;
@@ -44,6 +45,8 @@ export function createPicker(
   };
 
   let over: { c: number; r: number } | null = null;
+  /** Where the pointer rests: the camera moves under a still one. */
+  let pointer: { clientX: number; clientY: number } | null = null;
   let grey = false;
   /** Explorers walk under a still pointer, so this is asked every frame. */
   const paint = () => {
@@ -54,13 +57,16 @@ export function createPicker(
     material.color.set(colour);
     line.color.set(colour);
   };
-  const move = (event: PointerEvent) => {
-    const kind = tool();
-    over = kind ? block(event) : null;
+  const place = () => {
+    over = tool() && pointer ? block(pointer) : null;
     cursor.visible = !!over;
     if (!over) return;
     cursor.position.set(over.c + 1 - COLS / 2, HEIGHT, over.r + 1 - ROWS / 2);
     paint();
+  };
+  const move = (event: PointerEvent) => {
+    pointer = { clientX: event.clientX, clientY: event.clientY };
+    place();
   };
   // The wall changes on the press itself: no click is lost to a slip of the hand.
   // With a tool in hand the camera takes the right button and two fingers only.
@@ -81,8 +87,11 @@ export function createPicker(
 
   return {
     hide: leave,
-    update: paint,
-    marker: () => ({ shown: cursor.visible, grey }),
+    /** Every frame, after the camera has moved. */
+    update() {
+      if (cursor.visible) place();
+    },
+    marker: () => ({ shown: cursor.visible, grey, c: over?.c, r: over?.r }),
     /** Where the middle of the block with top-left cell (c, r) is on the page. */
     screenOf(c: number, r: number) {
       const box = canvas.getBoundingClientRect();

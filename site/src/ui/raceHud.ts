@@ -70,7 +70,7 @@ export function createHud(name: string, actions: HudActions, recorded = false) {
     return [kind, node] as const;
   });
   const hint = el('p', { class: 'race-note', role: 'status', 'data-testid': 'note' }, '');
-  const turn = el('p', { class: 'race-turn', 'data-testid': 'turn', hidden: '' }, 'Right-drag or two fingers turns the view.');
+  const turn = el('p', { class: 'race-turn', 'data-testid': 'turn', hidden: '' }, 'Right-drag turns, scroll zooms');
   const pick = (kind: EditKind | null) => {
     if (kind && (recorded || tools[0]![1].disabled)) return;
     for (const [k, node] of tools) node.setAttribute('aria-pressed', String(k === kind));

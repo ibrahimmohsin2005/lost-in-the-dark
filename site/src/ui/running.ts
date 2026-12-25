@@ -487,7 +487,6 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
         const runner = frame!.robots.find((r) => r.id === id)!;
         dungeon.robots[i]!.setPose(at.x + offset.x, at.y + offset.y, runner.heading);
       }
-      picker.update();
       reveal?.update(Math.min(dt, 0.1));
       dungeon.update(dt);
       for (const [id, n] of gain) gain.set(id, n * Math.exp(-dt / 4));
@@ -499,6 +498,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
         tool: !over && !!tool,
       });
       choices();
+      picker.update(); // after the camera: the marker is under the pointer as drawn
       // Where the figures now stand, for the tests that watch every frame.
       if (import.meta.env.DEV) (debug.sample as (() => void) | undefined)?.();
       if (noteLeft > 0 && (noteLeft -= dt) <= 0) hud.note(tool ? `Click a spot in the maze to ${tool} a wall.` : '');
