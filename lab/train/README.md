@@ -16,7 +16,7 @@ buffer refills first.
 
 ## On Colab
 
-    python -m train.make_zip    # writes train/out/ours-training.zip (68 MB)
+    python -m train.make_zip    # writes train/out/ours-training-2.zip (68 MB)
 
 Upload the zip to a Google Drive folder `lost-in-the-dark/`, open `colab.ipynb`
 in Colab and Run all. The zip holds `darklab`, `train`, the authors' `model.py`,
@@ -47,7 +47,8 @@ released `driver.py` has no scheduler.
   the planning graph is rebuilt from the belief at every decision. An episode
   ends as a live race does: explored (at most 250 reachable pixels unseen, which
   earns the +20), 128 decisions, or stopped/trapped with no edit still to come.
-  Only explored is `done`; the other ends bootstrap, as their 128-step end does.
+  The 128-step end bootstraps, as theirs does; the others are final, as their
+  "no utility left" is. Stopped and trapped earn no +20.
 - The next state of a transition is the next decision, after any edit. The
   reward's frontier count is taken before the edit, so the policy is not paid for
   what the audience does.
@@ -68,5 +69,6 @@ released `driver.py` has no scheduler.
 limit, for validation and the final evaluation. Validation exports the policy to
 ONNX and races it with `darklab.robots.run_race` on 200 training mazes held back
 with seed 2026 (none in the gallery or the evaluation set), unchanged and with a
-fixed set of edits. The best version has the fewest stuck changed races among
-those whose unchanged routes are within 5% of the original's.
+fixed set of edits. The best version has the most changed mazes fully explored,
+then the shortest changed routes, among those whose unchanged routes are within
+5% of the original's.

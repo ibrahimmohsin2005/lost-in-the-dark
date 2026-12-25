@@ -23,8 +23,8 @@ from train.workers import Workers
 
 OUT = LAB / "train" / "out"
 CONDITIONS = ("unchanged", "changed")
-# Best: fewest stuck changed races among versions whose unchanged routes are at
-# most this much longer than the original's.
+# Best: most changed mazes fully explored, then the shortest changed routes, among
+# versions whose unchanged routes are at most this much longer than the original's.
 DISTANCE_SLACK = 1.05
 
 
@@ -105,13 +105,14 @@ def validate(tag: str, state: dict, workers: Workers, baseline: dict[str, list[T
 
 def score(report: dict) -> tuple | None:
     """Lower is better; None if the unchanged routes got more than 5% longer."""
-    unchanged = report["unchanged"]["against_large"]
-    if unchanged["distance_after"] is None:
+    def longer(condition: str) -> float | None:
+        routes = report[condition]["against_large"]
+        return None if routes["distance_after"] is None else routes["distance_after"] / routes["distance_before"]
+
+    unchanged, changed = longer("unchanged"), longer("changed")
+    if unchanged is None or changed is None or unchanged > DISTANCE_SLACK:
         return None
-    if unchanged["distance_after"] > DISTANCE_SLACK * unchanged["distance_before"]:
-        return None
-    changed = report["changed"]
-    return changed["stuck"], changed["limit"], unchanged["distance_after"]
+    return -report["changed"]["explored"], changed
 
 
 def main() -> None:

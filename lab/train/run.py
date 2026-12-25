@@ -42,7 +42,7 @@ def copy_newer(source: Path, target: Path) -> None:
         for path in sorted(source.glob(pattern)):
             there = target / path.name
             new = path.stat()
-            if there.exists() and there.stat().st_size == new.st_size and there.stat().st_mtime >= new.st_mtime - 0.01:
+            if there.exists() and there.stat().st_mtime >= new.st_mtime - 0.01:
                 continue
             partial = target / f"{path.name}.partial"
             shutil.copyfile(path, partial)

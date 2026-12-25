@@ -9,6 +9,8 @@ import time
 import pytest
 
 from conftest import LAB
+from train import run as run_module
+from train import validate as validation
 
 pytestmark = [pytest.mark.slow,
               pytest.mark.skipif(not (LAB / "vendor" / "large").exists(), reason="lab/vendor is absent")]
@@ -82,3 +84,27 @@ def test_a_stop_during_a_validation_ends_at_once(tmp_path):
     seconds, out = interrupt_and_wait(process)
     assert process.returncode == 0 and seconds < 10, out
     assert not (tmp_path / "out" / "original.json").exists()
+
+
+def test_an_older_drive_copy_never_replaces_newer_work(tmp_path):
+    drive, here = tmp_path / "drive", tmp_path / "here"
+    drive.mkdir()
+    here.mkdir()
+    (drive / "checkpoint.pth").write_text("old, and longer")
+    os.utime(drive / "checkpoint.pth", (1000, 1000))
+    (here / "checkpoint.pth").write_text("new")
+    run_module.copy_newer(drive, here)
+    assert (here / "checkpoint.pth").read_text() == "new"
+    run_module.copy_newer(here, drive)
+    assert (drive / "checkpoint.pth").read_text() == "new"
+
+
+def test_best_is_most_changed_mazes_explored_then_shortest_changed_route():
+    def report(explored, changed=1.0, unchanged=1.0):
+        def part(ratio):
+            return {"explored": explored, "against_large": {"distance_before": 100.0, "distance_after": 100 * ratio}}
+        return {"unchanged": part(unchanged), "changed": part(changed)}
+
+    assert validation.score(report(160, 1.02)) < validation.score(report(159, 0.9))
+    assert validation.score(report(160, 0.98)) < validation.score(report(160, 1.0))
+    assert validation.score(report(190, 0.9, unchanged=1.06)) is None

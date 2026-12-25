@@ -140,7 +140,7 @@ class Transition:
     now: Observation
     action: int  # the slot taken, 1..19
     reward: float
-    done: bool  # explored; running out of steps or stopping is not done
+    done: bool  # nothing follows: explored, stopped or trapped, not out of steps
     after: Observation
 
 
@@ -264,6 +264,8 @@ class ShiftEnv:
             slot = int(torch.multinomial(logp.exp(), 1, generator=generator))
             reward, done = self.step(slot)
             after = self.observation()
-            transitions.append(Transition(now, slot, reward, done, after))
+            # Nowhere new to go is the authors' done (env.py check_done): nothing follows.
+            terminal = done or self.end in ("stopped", "trapped")
+            transitions.append(Transition(now, slot, reward, terminal, after))
             now = after
         return transitions

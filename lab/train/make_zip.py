@@ -1,4 +1,4 @@
-"""Build the one file to upload for training on Colab: train/out/ours-training.zip.
+"""Build the one file to upload for training on Colab: train/out/ours-training-2.zip.
 
 Usage (from lab/, with lab/vendor fetched): python -m train.make_zip
 It holds the code, the authors' model and released weights with their licence,
@@ -27,7 +27,7 @@ def main() -> None:
              large / "model.py", large / "LICENSE", RELEASED, *training, *held_back]
     assert all(path.parent == TRAIN_MAPS for path in (*training, *held_back))
     split = {"training": [p.name for p in training], "held_back": [p.name for p in held_back]}
-    target = OUT / "ours-training.zip"
+    target = OUT / "ours-training-2.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in files:
             # Fixed dates and names relative to lab/: nothing about this computer.

@@ -13,7 +13,7 @@ from darklab.robots import Policy, run_race
 from darklab.world import FREE_PX
 from test_world import open_maze
 from train import shift_env
-from train.learner import RELEASED, Learner, collate
+from train.learner import RELEASED, Learner, collate, networks
 from train.shift_env import ShiftEnv, critic_graph, split_mazes, training_episode
 
 pytestmark = pytest.mark.skipif(not (LAB / "vendor" / "large").exists(), reason="lab/vendor is absent")
@@ -213,3 +213,19 @@ def test_the_faster_update_is_the_authors_update(split):
         for key, value in net.state_dict().items():
             assert torch.allclose(ours[key], value, rtol=0, atol=2e-6), (name, key)
     assert learner.log_alpha.item() == pytest.approx(log_alpha.item(), abs=1e-6)
+
+
+@pytest.mark.parametrize("end, terminal", [("explored", True), ("stopped", True), ("trapped", True),
+                                           ("limit", False), ("stuck", False)])
+def test_only_running_out_of_steps_leaves_a_future_to_estimate(split, monkeypatch, end, terminal):
+    """As the authors' done, "nowhere new to go" is final; it earns no +20 here."""
+    env = ShiftEnv(from_png(split[0][0]))
+
+    def step(slot):
+        env.over, env.end = True, end
+        return 0.0, end == "explored"
+
+    monkeypatch.setattr(env, "step", step)
+    policy = networks()[0](4, 128)
+    [transition] = env.rollout(policy, torch.Generator().manual_seed(0))
+    assert transition.done is terminal
