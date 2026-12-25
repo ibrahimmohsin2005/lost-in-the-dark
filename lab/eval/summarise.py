@@ -27,6 +27,12 @@ CONDITIONS = ("unchanged", "drop", "smash", "both")
 ENDS = ("explored", "stopped", "trapped", "stuck", "limit")
 SAMPLES, SEED = 10000, 2026
 SAME = ("edits_sha256", "mazes_sha256", "engine_sha256")
+RULES = ("mapped", "strict")  # as eval.race has them
+RULE_TEXT = {
+    "mapped": "at most 250 pixels unseen of the largest region that holds any of the start's, not counting "
+              "rubble (wall that was smashed and is still open); added after the first results",
+    "strict": "at most 250 pixels unseen of the largest region that holds any of the start's",
+}
 
 
 def wilson(count: int, n: int, z: float = 1.959964) -> tuple[float, float]:
@@ -59,19 +65,14 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
-    """`rows` maps explorer id to {meta, conditions: {condition: [race]}}."""
-    ids = [robot for robot in ORDER if robot in rows]
-    for key in SAME:
-        if len({rows[robot]["meta"][key] for robot in ids}) > 1:
-            raise ValueError(f"explorers were not raced on the same {key}: rerun the older ones")
-    races = {robot: {c: {r["maze"]: r for r in rows[robot]["conditions"][c]} for c in CONDITIONS} for robot in ids}
+def _rule(rows: dict[str, dict], ids: list[str], rule: str) -> tuple[dict, dict]:
+    """(by explorer, pairs by condition) under one finish rule."""
+    races = {robot: {c: {r["maze"]: r for r in rows[robot]["rules"][rule][c]} for c in CONDITIONS} for robot in ids}
     mazes = list(races[ids[0]]["unchanged"])
     common = {c: [m for m in mazes if all(races[r][c][m]["end"] == "explored" for r in ids)] for c in CONDITIONS}
 
     robots = {}
     for robot in ids:
-        meta = rows[robot]["meta"]
         conditions, why, detail = {}, {}, {}
         for c in CONDITIONS:
             got = [races[robot][c][m] for m in mazes]
@@ -104,12 +105,7 @@ def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
                 "onlyRubbleUnseen": sum(r["why"] == kind and r["unseen_beyond_rubble_px"] <= 250 for r in got),
                 "withFrontierInView": sum(r["why"] == kind and r["best_frontiers"] > 0 for r in got),
             } for kind in why[c]}
-        robots[robot] = {
-            "sensorPx": meta["sensor_px"], "sizeMB": meta["size_mb"], "params": meta["params"],
-            "decisionMs": meta["decision_ms"], "networkMs": meta["network_ms"],
-            "modelSha256": meta["model_sha256"], "date": meta["date"], "commit": meta["commit"],
-            "conditions": conditions, "stoppedWhy": why, "stoppedDetail": detail,
-        }
+        robots[robot] = {"conditions": conditions, "stoppedWhy": why, "stoppedDetail": detail}
 
     pairs = {c: [{
         "a": a, "b": b,
@@ -118,16 +114,35 @@ def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
                                  for m in mazes]),
     } for a, b in combinations(ids, 2)] for c in CONDITIONS}
 
+    return robots, pairs
+
+
+def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
+    """`rows` maps explorer id to {meta, rules: {rule: {condition: [race]}}}."""
+    ids = [robot for robot in ORDER if robot in rows]
+    for key in SAME:
+        if len({rows[robot]["meta"][key] for robot in ids}) > 1:
+            raise ValueError(f"explorers were not raced on the same {key}: rerun the older ones")
+    by_rule = {rule: _rule(rows, ids, rule) for rule in RULES}
+    robots = {}
+    for robot in ids:
+        meta = rows[robot]["meta"]
+        robots[robot] = {
+            "sensorPx": meta["sensor_px"], "sizeMB": meta["size_mb"], "params": meta["params"],
+            "decisionMs": meta["decision_ms"], "networkMs": meta["network_ms"],
+            "modelSha256": meta["model_sha256"], "minUtility": meta.get("min_utility"),
+            "date": meta["date"], "commit": meta["commit"],
+            **{rule: by_rule[rule][0][robot] for rule in RULES},
+        }
     latest = max((rows[robot]["meta"] for robot in ids), key=lambda meta: meta["date"])
     return {
-        "meta": {"mazes": len(mazes), "date": latest["date"], "commit": latest["commit"],
-                 "machine": latest.get("machine"), "conditions": list(CONDITIONS),
-                 "distanceUnit": "px (640 x 480 maze, 16 px per cell)",
-                 "exploredRule": "at most 250 pixels unseen of the largest region that holds any of the start's",
-                 "moveLimit": 128, "bootstrap": {"samples": SAMPLES, "seed": SEED},
+        "meta": {"mazes": len(rows[ids[0]]["rules"]["mapped"]["unchanged"]), "date": latest["date"],
+                 "commit": latest["commit"], "machine": latest.get("machine"), "conditions": list(CONDITIONS),
+                 "distanceUnit": "px (640 x 480 maze, 16 px per cell)", "mainRule": RULES[0],
+                 "rules": RULE_TEXT, "moveLimit": 128, "bootstrap": {"samples": SAMPLES, "seed": SEED},
                  "editsSha256": latest["edits_sha256"]},
         "robots": robots,
-        "pairs": pairs,
+        "pairs": {rule: by_rule[rule][1] for rule in RULES},
         "claims": claims or [],
     }
 
@@ -142,8 +157,8 @@ def write(results: Path = RESULTS, out: Path = OUT) -> dict:
     return report
 
 
-def table(report: dict) -> str:
-    """The main table, as Markdown."""
+def table(report: dict, rule: str = "mapped") -> str:
+    """One rule's table, as Markdown."""
     def pct(cell: dict) -> str:
         return f"{100 * cell['share']:.1f} ({100 * cell['ci'][0]:.1f}-{100 * cell['ci'][1]:.1f})"
 
@@ -151,7 +166,7 @@ def table(report: dict) -> str:
              "distance px, common mazes (n) |", "|---|---|---|---|---|---|---|---|"]
     for c in CONDITIONS:
         for robot, data in report["robots"].items():
-            cell = data["conditions"][c]
+            cell = data[rule]["conditions"][c]
             mean = cell["distance"]["mean"]
             lines.append(f"| {c} | {robot} | {pct(cell['explored'])} | "
                          + " | ".join(str(cell[end]["count"]) for end in ENDS[1:])
@@ -159,5 +174,10 @@ def table(report: dict) -> str:
     return "\n".join(lines)
 
 
+def print_tables(report: dict) -> None:
+    for rule in RULES:
+        print(f"\n{rule}\n{table(report, rule)}")
+
+
 if __name__ == "__main__":
-    print(table(write()))
+    print_tables(write())

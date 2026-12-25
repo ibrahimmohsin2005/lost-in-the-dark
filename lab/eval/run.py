@@ -23,8 +23,8 @@ import onnx
 from darklab import robots
 from darklab.grid import from_png
 from eval.edits import CONDITIONS, EDITS, EVAL, maze_names
-from eval.race import one_race
-from eval.summarise import RESULTS, table, write
+from eval.race import RULES, one_race
+from eval.summarise import RESULTS, print_tables, write
 
 REPO = EVAL.parents[1]
 MAPS = EVAL.parent / "vendor" / "ariadne" / "DungeonMaps" / "test"
@@ -44,10 +44,11 @@ def _policy(robot: str, model: str) -> robots.Policy:
 
 
 def _race(job: tuple) -> tuple:
-    row, condition, name, edits, model = job
+    row, rule, condition, name, edits, model, min_utility = job
     robot, sensor_px = ROWS[row]
-    record = one_race(robot, from_png(MAPS / name), edits, sensor_px, _policy(robot, model))
-    return condition, {"maze": name, **record}
+    record = one_race(robot, from_png(MAPS / name), edits, sensor_px, _policy(robot, model),
+                      rule=rule, min_utility=min_utility)
+    return rule, condition, {"maze": name, **record}
 
 
 def decision_times(row: str, model: str) -> tuple[float, float]:
@@ -100,16 +101,16 @@ def commit() -> str:
     return git("rev-parse", "--short", "HEAD") + ("+dirty" if dirty else "")
 
 
-def run(row: str, model: Path, workers: int) -> None:
+def run(row: str, model: Path, workers: int, min_utility: int | None = None) -> None:
     plans = json.loads(EDITS.read_text())["mazes"]
-    jobs = [(row, c, name, [] if c == "unchanged" else plans[name][c], str(model))
-            for c in CONDITIONS for name in maze_names()]
-    races: dict[str, list] = {c: [] for c in CONDITIONS}
+    jobs = [(row, rule, c, name, [] if c == "unchanged" else plans[name][c], str(model), min_utility)
+            for rule in RULES for c in CONDITIONS for name in maze_names()]
+    races: dict = {rule: {c: [] for c in CONDITIONS} for rule in RULES}
     start = time.time()
     with multiprocessing.get_context("spawn").Pool(workers, initializer=os.nice, initargs=(10,)) as pool:
-        for i, (condition, record) in enumerate(pool.imap(_race, jobs, chunksize=4), 1):
-            races[condition].append(record)
-            if i % 100 == 0:
+        for i, (rule, condition, record) in enumerate(pool.imap(_race, jobs, chunksize=4), 1):
+            races[rule][condition].append(record)
+            if i % 200 == 0:
                 print(f"{row}: {i}/{len(jobs)} races, {time.time() - start:.0f} s", flush=True)
     decision_ms, network_ms = decision_times(row, str(model))
     meta = {
@@ -119,12 +120,16 @@ def run(row: str, model: Path, workers: int) -> None:
         "params": parameters(model), "decision_ms": round(decision_ms, 2), "network_ms": round(network_ms, 2),
         "edits_sha256": _sha(EDITS), "mazes_sha256": _sha(EVAL / "eval_ids.json"),
         "engine_sha256": _sha(*sorted((EVAL.parent / "darklab").glob("*.py")), EVAL / "race.py"),
+        "min_utility": min_utility or robots.MIN_UTILITY.get(ROWS[row][0]),
         "seconds": round(time.time() - start),
     }
     RESULTS.mkdir(exist_ok=True)
-    body = ",\n".join(f"  {json.dumps(c)}: [\n" + ",\n".join("   " + json.dumps(r) for r in races[c]) + "\n  ]"
-                      for c in CONDITIONS)
-    (RESULTS / f"{row}.json").write_text(f'{{"meta": {json.dumps(meta)},\n "conditions": {{\n{body}\n }}}}\n')
+    def listed(by_condition: dict) -> str:
+        return ",\n".join(f"  {json.dumps(c)}: [\n" + ",\n".join("   " + json.dumps(r) for r in by_condition[c])
+                          + "\n  ]" for c in CONDITIONS)
+
+    body = ",\n".join(f" {json.dumps(rule)}: {{\n{listed(races[rule])}\n }}" for rule in RULES)
+    (RESULTS / f"{row}.json").write_text(f'{{"meta": {json.dumps(meta)},\n "rules": {{\n{body}\n }}}}\n')
 
 
 def main() -> None:
@@ -133,19 +138,22 @@ def main() -> None:
                         help=f"any of {', '.join(ROWS)}; default: {', '.join(PUBLISHED)}")
     parser.add_argument("--model", type=Path, help="with a single explorer: the ONNX file to race")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--min-utility", type=int, help="ours only: its minimum frontier count, if not 5")
     args = parser.parse_args()
     rows = args.rows or list(PUBLISHED)
     if set(rows) - set(ROWS):
         parser.error(f"unknown explorer: {', '.join(sorted(set(rows) - set(ROWS)))}")
     if args.model and len(rows) != 1:
         parser.error("--model needs exactly one explorer")
+    if args.min_utility is not None and rows != ["ours"]:
+        parser.error("--min-utility is for ours alone")
     models = {row: (args.model or robots.MODELS / f"{ROWS[row][0]}.onnx").resolve() for row in rows}
     missing = [str(m) for m in models.values() if not m.exists()]
     if missing:
         parser.error(f"no model: {', '.join(missing)}")
     for row in rows:
-        run(row, models[row], args.workers)
-    print(table(write()))
+        run(row, models[row], args.workers, args.min_utility)
+    print_tables(write())
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from darklab import robots
 from darklab.grid import COLS, ROWS, Maze, from_png
 from darklab.robots import run_race
 from darklab.world import FREE_PX, WALL_PX, Belief
@@ -61,7 +62,7 @@ def test_why_a_race_stopped():
     cells = np.zeros((ROWS, COLS), dtype=bool)
     cells[1:-1, 1:-1] = True
     cells[1:-1, 20] = False
-    world = LiveWorld(Maze(cells, (2, 2)))
+    world = LiveWorld(Maze(cells, (2, 2)), "strict")
     belief = Belief()
     belief.grid[:] = world.pixels
     belief.grid[16:-16, 21 * 16:] = 0  # right of the wall: never seen
@@ -101,3 +102,48 @@ def test_the_rubble_of_smashed_walls_is_told_apart_from_ground_beyond_it():
     assert world.rubble.sum() == 16 * 32  # one column of the block was wall
     world.edit("drop", 20, 5)
     assert not world.rubble.any()  # built over again
+
+
+def test_mapped_does_not_ask_for_the_rubble_but_does_for_what_lies_beyond():
+    cells = np.zeros((ROWS, COLS), dtype=bool)
+    cells[1:-1, 1:-1] = True
+    cells[1:-1, 20] = False
+    maze = Maze(cells, (2, 2))
+    strict, mapped = LiveWorld(maze, "strict"), LiveWorld(maze, "mapped")
+    here = (47, 39)
+    for world in (strict, mapped):
+        world.edit("smash", 20, 5)
+    rubble = strict.rubble
+    beyond = (slice(5 * 16, 7 * 16), slice(30 * 16, 31 * 16))  # the far room, now joined
+    assert strict.reachable(here)[rubble].all() and not mapped.reachable(here)[rubble].any()
+    assert mapped.reachable(here)[beyond].all()
+    assert (strict.reachable(here) & ~rubble == mapped.reachable(here)).all()
+
+
+def test_the_rules_agree_where_nothing_is_smashed(maps):
+    plans = make_edits(maze_names()[:4])
+    for name, plan in plans.items():
+        maze = from_png(maps / "test" / name)
+        for edits in ([], plan["drop"]):
+            assert one_race("large", maze, edits, rule="mapped") == one_race("large", maze, edits, rule="strict")
+
+
+def test_a_lower_minimum_is_passed_to_the_graph_and_put_back(maps, monkeypatch):
+    seen = []
+    real = robots.build_uniform
+    monkeypatch.setattr(robots, "build_uniform", lambda *args: seen.append(args[3]) or real(*args))
+    maze = from_png(maps / "test" / maze_names()[0])
+    one_race("large", maze, [], min_utility=2)
+    assert set(seen) == {2} and robots.MIN_UTILITY["large"] == 5
+    seen.clear()
+    one_race("large", maze, [])
+    assert set(seen) == {5}
+
+
+def test_the_saved_results_agree_between_rules_where_nothing_is_smashed():
+    files = sorted((EDITS.parent / "results").glob("*.json"))
+    assert files
+    for path in files:
+        rules = json.loads(path.read_text())["rules"]
+        for condition in ("unchanged", "drop"):
+            assert rules["mapped"][condition] == rules["strict"][condition], (path.name, condition)
