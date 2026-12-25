@@ -102,7 +102,7 @@ test('the explorer view shows one explorer, its own map and the chances its netw
   expect(errors).toEqual([]);
 });
 
-test('after a wall is dropped the camera holds still, and a drag places nothing', async ({ page }) => {
+test('after a wall is dropped the camera holds still, and a right drag places nothing', async ({ page }) => {
   await race(page, 81);
   await button(page, 'Drop a wall').click();
   const at = await canvasMiddle(page);
@@ -114,15 +114,16 @@ test('after a wall is dropped the camera holds still, and a drag places nothing'
   await page.waitForTimeout(2500);
   expect(moved(before, (await view(page)).position)).toBeLessThan(1e-6);
 
-  await expect(page.getByTestId('note')).not.toHaveText('');
-  const edits = await page.getByTestId('note').textContent();
+  // A drag of the right button turns the view and changes nothing.
   await page.waitForTimeout(3500);
+  const sent = () => page.evaluate(() => window.raceDebug.edits());
+  expect(await sent()).toBe(1);
   await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
   await page.mouse.move(at.x + 120, at.y, { steps: 5 });
-  await page.mouse.up();
+  await page.mouse.up({ button: 'right' });
   await page.waitForTimeout(400);
-  expect(await page.getByTestId('note').textContent()).not.toBe(edits);
+  expect(await sent()).toBe(1);
   expect((await view(page)).mode).toBe('free');
 });
 
@@ -174,6 +175,7 @@ test('the reveal is skipped by a key, by Escape or by a click', async ({ page })
     await page.waitForFunction(() => window.raceDebug?.frame?.t > 1500, undefined, { timeout: 60_000 });
     await button(page, 'End race').click();
     await expect(page.getByTestId('reveal')).toBeVisible();
+    await page.waitForTimeout(900);
     await skip();
     await expect(page.getByTestId('ranking')).toBeVisible({ timeout: 1500 });
     await button(page, 'Race again').click();
@@ -217,7 +219,12 @@ test('at 1366 x 768 the views, the caption and the result all fit', async ({ pag
   }
   await page.keyboard.press('3');
   await inside('.race-caption');
+  // With a tool in hand the panel holds its extra line.
+  await button(page, 'Drop a wall').click();
+  await inside('.race-turn');
+  await inside('.race-side .controls');
   await button(page, 'End race').click();
+  await page.waitForTimeout(900);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('ranking')).toBeVisible();
   await page.waitForTimeout(800); // it slides in
@@ -269,6 +276,7 @@ test('the cameras, the reveal and the replay are freed with the race', async ({ 
     await page.waitForFunction(() => window.raceDebug?.frame?.t > 1500, undefined, { timeout: 60_000 });
     await page.keyboard.press('1');
     await button(page, 'End race').click();
+    await page.waitForTimeout(900);
     await page.keyboard.press('Escape');
     await button(page, 'Replay').click();
     await button(page, 'Back to results').click();

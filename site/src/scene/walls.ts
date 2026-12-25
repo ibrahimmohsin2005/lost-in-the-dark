@@ -31,6 +31,11 @@ export interface Walls {
   hold(cell: number): void;
   /** Stands a held wall up at once. */
   release(cell: number): void;
+  /**
+   * Over many more steps, none of them large: for the reveal, which rebuilds the
+   * whole board again and again.
+   */
+  spread(on: boolean): void;
   /** Does one stage of a waiting rebuild; true when it has just finished one. */
   step(): boolean;
   /** Advances the fading; dt is in seconds. */
@@ -142,6 +147,8 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
   let fallen: Ruins;
   let rock = rockPlan(blankKnown());
   let stage = 0;
+  let part = 0;
+  let spreading = false;
   let fading = false;
   let risen: (() => void) | undefined;
   const leaving = new Map<number, Leaving>();
@@ -156,60 +163,76 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
   // A rebuild not yet begun is called off if there is nothing left for it: a wall
   // that falls is set and at once held. One half done is finished.
   const due = () => {
-    if (stage <= 1) stage = current() ? 0 : 1;
+    if (stage === 0 || (stage === 1 && part === 0)) stage = current() ? 0 : 1;
   };
 
-  const stones = () => {
-    for (let i = 0; i < built.length; i++)
-      if (built[i] === UNKNOWN && wanted[i] !== UNKNOWN) {
+  // A rebuild, in parts that can each be a frame's work.
+  const STONES = [
+    () => {
+      for (let i = 0; i < built.length; i++)
+        if (built[i] === UNKNOWN && wanted[i] !== UNKNOWN) {
+          things[i] = 0;
+          fading = true;
+        }
+      for (const i of appearing) {
+        if (target(i) !== WALL || built[i] === WALL) continue;
         things[i] = 0;
         fading = true;
       }
-    for (const i of appearing) {
-      if (target(i) !== WALL || built[i] === WALL) continue;
-      things[i] = 0;
-      fading = true;
-    }
-    for (let i = 0; i < built.length; i++) built[i] = target(i);
-    appearing.clear();
-    snapping = [...snap];
-    snap.clear();
-    plan = layout(built, plan);
-    fallen = ruins(built, fallen);
-    masonry.stones(plan, fallen, built);
-    props.set(plan, fallen);
-    story.set(plan);
-    writeMask();
-  };
+      for (let i = 0; i < built.length; i++) built[i] = target(i);
+      appearing.clear();
+      snapping = [...snap];
+      snap.clear();
+      // What is new is hidden before any of it is laid.
+      writeMask();
+    },
+    () => void (plan = layout(built, plan)),
+    () => void (fallen = ruins(built, fallen)),
+    () => masonry.stones(plan, fallen, built),
+    () => {
+      props.set(plan, fallen);
+      story.set(plan);
+    },
+  ];
 
-  const cut = () => {
-    const next = rockPlan(built);
-    let left = false;
-    for (const cell of changedRock(rock, next)) {
-      const before = rock.rock.get(cell);
-      const covered = rock.cover.has(cell);
-      // New cover rises with the darkness easing; only changed or replaced rock dissolves.
-      if (!before && !covered) {
-        if (!next.rock.has(cell)) continue;
-      } else {
-        leaving.set(cell, before ? { rock: cellRock(cell, before) } : { cover: dimmed(cell, rock.field) });
-        left = true;
+  let next: RockPlan;
+  /** Cells whose rock changes, each with how it last looked, if it did. */
+  let changes: [cell: number, old: Leaving | null][] = [];
+  const ROCK = [
+    () => void (next = rockPlan(built)),
+    () => {
+      changes = [];
+      for (const cell of changedRock(rock, next)) {
+        const before = rock.rock.get(cell);
+        // New cover rises with the darkness easing; only changed or replaced rock dissolves.
+        if (before) changes.push([cell, { rock: cellRock(cell, before) }]);
+        else if (rock.cover.has(cell)) changes.push([cell, { cover: dimmed(cell, rock.field) }]);
+        else if (next.rock.has(cell)) changes.push([cell, null]);
       }
-      stone[cell] = 0;
-      fading = true;
-    }
-    // Stone that falls or breaks changes there and then.
-    for (const cell of snapping) {
-      stone[cell] = 1;
-      things[cell] = 1;
-      left = leaving.delete(cell) || left;
-    }
-    rock = next;
-    masonry.rock(rock);
-    if (left) masonry.leaving(leaving);
-    blur.paint(built);
-    writeMask();
-  };
+    },
+    () => {
+      let left = false;
+      for (const [cell, old] of changes) {
+        if (old) {
+          leaving.set(cell, old);
+          left = true;
+        }
+        stone[cell] = 0;
+        fading = true;
+      }
+      // Stone that falls or breaks changes there and then.
+      for (const cell of snapping) {
+        stone[cell] = 1;
+        things[cell] = 1;
+        left = leaving.delete(cell) || left;
+      }
+      rock = next;
+      masonry.rock(rock);
+      if (left) masonry.leaving(leaving);
+      blur.paint(built);
+      writeMask();
+    },
+  ];
 
   const finish = () => {
     fading = false;
@@ -249,14 +272,20 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
       appearing.delete(cell);
       due();
     },
+    spread(on) {
+      spreading = on;
+    },
     step() {
+      if (!stage) return false;
+      const parts = stage === 1 ? STONES : ROCK;
+      do parts[part++]!();
+      while (!spreading && part < parts.length);
+      if (part < parts.length) return false;
+      part = 0;
       if (stage === 1) {
-        stones();
         stage = 2;
         return false;
       }
-      if (stage !== 2) return false;
-      cut();
       stage = current() ? 0 : 1;
       return true;
     },
@@ -310,8 +339,7 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
     },
   };
   // The table edge and its fires stand before anything is known.
-  stones();
-  cut();
+  for (const work of [...STONES, ...ROCK]) work();
   self.settle();
   return self;
 }

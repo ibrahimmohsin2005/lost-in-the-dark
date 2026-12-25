@@ -238,6 +238,8 @@ export function createDungeon(options: DungeonOptions): Dungeon {
     solo(slot) {
       const view = (k: number) => Number(slot === null || slot === k);
       fog.setView([view(0), view(1), view(2), view(3)], slot === null);
+      // At once: a wall changed before the next frame must meet the map now shown.
+      walls.setKnown(fog.known);
       robots.forEach((r, i) => {
         r.object.visible = !!view(i);
         r.setLit(view(i));

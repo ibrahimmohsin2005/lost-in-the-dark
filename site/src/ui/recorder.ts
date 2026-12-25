@@ -7,13 +7,40 @@ import type { Frame, Timings } from '../worker/protocol';
 
 export type Reported = Frame & { timings: Timings };
 
+/** Race ms between two kept frames that carry nothing but where everyone is. */
+export const IDLE_GAP = 50;
+/** About 40 MB at 3.4 kB a frame. */
+export const MOST_FRAMES = 12_000;
+
+/**
+ * Every frame with something to tell is kept: an event, a map, a change of state,
+ * the end. The rest only say where the figures are, and a few a second are enough
+ * to walk them by; in a very long race they are thinned further.
+ */
 export function createRecorder() {
   const frames: Reported[] = [];
+  const idle = new WeakSet<Reported>();
+  let gap = IDLE_GAP;
+  let state = '';
   return {
     frames,
-    /** The curve grows with the race and only the result reads it: not kept. */
+    /** The curve grows with the race, and it and the timings are read only off the final frame. */
     add(frame: Reported) {
-      frames.push({ ...frame, robots: frame.robots.map((r) => ({ ...r, curve: [] })) });
+      const kept = { ...frame, timings: {}, robots: frame.robots.map((r) => ({ ...r, curve: [] })) };
+      const now = frame.robots.map((r) => `${r.status} ${r.end} ${r.waiting}`).join();
+      const news = frame.events.length > 0 || frame.maps.length > 0 || frame.done || now !== state;
+      state = now;
+      const last = frames.at(-1);
+      if (!news && last) {
+        if (frame.t - last.t < gap) return;
+        idle.add(kept);
+      }
+      frames.push(kept);
+      if (frames.length <= MOST_FRAMES) return;
+      gap *= 2;
+      let n = 0;
+      for (const f of frames) if (!(n && idle.has(f) && f.t - frames[n - 1]!.t < gap)) frames[n++] = f;
+      frames.length = n;
     },
   };
 }

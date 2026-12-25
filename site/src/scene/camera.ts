@@ -17,10 +17,46 @@ export const FLIGHT_S = 3;
 export const FREE_LIMITS = { minPolarAngle: 0.05, maxPolarAngle: 1.2, minDistance: 7, maxDistance: 95 };
 /** A press that moves further than this is a drag, not a click. */
 export const DRAG_PX = 6;
+/** How long a move the audience asked for goes on, held or not. */
+const MOVE_S = 1.4;
+/** World units from its view within which the camera counts as there. */
+const NEAR = 4;
 
-/** High over the whole board, with room left above it for the reveal's names. */
-export const topPose = (fov: number, aspect: number): Pose =>
-  fitPose([...boardPoints(), new THREE.Vector3(0, 0, -ROWS / 2 - 5.5)], 72, 0, 0.99, fov, aspect);
+/** The closest the reveal goes: this much floor, however small the maze. */
+const LEAST_X = 16;
+const LEAST_Z = 10;
+
+/** The maze's own ground, walls included, for the reveal to frame. */
+export function mazePoints(truth: Uint8Array): THREE.Vector3[] {
+  let c0 = COLS, c1 = 0, r0 = ROWS, r1 = 0;
+  truth.forEach((floor, i) => {
+    if (floor !== 1) return;
+    const c = i % COLS;
+    const r = Math.floor(i / COLS);
+    [c0, c1, r0, r1] = [Math.min(c0, c), Math.max(c1, c + 1), Math.min(r0, r), Math.max(r1, r + 1)];
+  });
+  if (c1 <= c0) return boardPoints();
+  const x = (c0 + c1) / 2 - COLS / 2;
+  const z = (r0 + r1) / 2 - ROWS / 2;
+  const halfX = Math.max(LEAST_X, c1 - c0 + 2.5) / 2;
+  const halfZ = Math.max(LEAST_Z, r1 - r0 + 2.5) / 2;
+  const out: THREE.Vector3[] = [];
+  for (const dx of [-halfX, halfX]) for (const dz of [-halfZ, halfZ]) for (const y of [0, 1.6]) out.push(new THREE.Vector3(x + dx, y, z + dz));
+  return out;
+}
+
+/** High over `ground`, with the top `clear` of the picture left empty for the reveal's names. */
+export function topPose(fov: number, aspect: number, ground: readonly THREE.Vector3[] = boardPoints(), clear = 0.18): Pose {
+  const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const inner = THREE.MathUtils.radToDeg(2 * Math.atan(tan * (1 - clear)));
+  const { position, aim } = fitPose(ground, 72, 0, 0.96, inner, aspect / (1 - clear));
+  // Raised by what was left out, so the ground sits in the lower part.
+  const up = new THREE.Vector3().subVectors(position, aim);
+  const lift = clear * tan * up.length();
+  up.normalize();
+  up.set(0, up.z, -up.y);
+  return { position: position.addScaledVector(up, lift), aim: aim.addScaledVector(up, lift) };
+}
 
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 
@@ -51,6 +87,8 @@ export interface Sight {
   stands: readonly THREE.Vector3[];
   explorers: readonly Watched[];
   busy: boolean;
+  /** A wall tool is in hand. */
+  tool: boolean;
 }
 
 export function createCamera(stage: Stage) {
@@ -86,16 +124,23 @@ export function createCamera(stage: Stage) {
   let flown = 0;
   let arrived: (() => void) | undefined;
   let onFree = () => {};
-  let press: { x: number; y: number } | null = null;
+  let press: { x: number; y: number; id: number } | null = null;
+  /** A tool is in hand: the left button and one finger are its own. */
+  let armed = false;
+  let overhead: { ground?: THREE.Vector3[]; clear?: number } = {};
 
   const goFree = () => {
     if (mode === 'free' || mode === 'reveal') return;
     mode = 'free';
     onFree();
   };
-  const down = (e: PointerEvent) => void (press = { x: e.clientX, y: e.clientY });
+  const down = (e: PointerEvent) => {
+    // With a tool, only the right or middle button, or a second finger, turns the view.
+    if (armed && e.button === 0 && e.isPrimary !== false) return;
+    press = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  };
   const move = (e: PointerEvent) => {
-    if (press && e.buttons && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX) goFree();
+    if (press && e.pointerId === press.id && e.buttons && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX) goFree();
   };
   const up = () => void (press = null);
   canvas.addEventListener('pointerdown', down);
@@ -120,6 +165,13 @@ export function createCamera(stage: Stage) {
     return fitPose(knownPoints(sight.known, sight.stands), 55, -3 + 15 * sway, 0.95, fov, aspect);
   };
 
+  /** A view the audience chose: it starts there and then. */
+  const asked = () => {
+    goal = undefined;
+    finishing = MOVE_S;
+    if (calm) cut = true;
+  };
+
   return {
     director,
     get mode() {
@@ -136,15 +188,26 @@ export function createCamera(stage: Stage) {
     snap() {
       cut = true;
     },
-    follow() {
+    /** Asked for: it is taken at once, held or not. With a tool in hand, the whole map. */
+    follow(inHand = false) {
       mode = 'director';
-      goal = undefined;
+      if (inHand) director.widen();
+      asked();
     },
     /** A wall tool is in hand: the whole map, so that any of it can be aimed at. */
     widen() {
-      if (mode !== 'director' || director.shot.kind === 'wide') return;
+      if (mode !== 'director') return;
+      // Already there: nothing moves under a hand that is about to aim.
+      const there = director.shot.kind === 'wide' && shot === director.shot && goal && pose.position.distanceTo(goal.position) < NEAR;
       director.widen();
-      finishing = 1.4;
+      if (!there) finishing = MOVE_S;
+    },
+    /** While a tool is in hand, a left drag or one finger no longer turns the view. */
+    armed(on: boolean) {
+      armed = on;
+      const { ROTATE, DOLLY, PAN } = THREE.MOUSE;
+      controls.mouseButtons = { LEFT: on ? null : ROTATE, MIDDLE: DOLLY, RIGHT: on ? ROTATE : PAN };
+      controls.touches = { ONE: on ? null : THREE.TOUCH.ROTATE, TWO: on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN };
     },
     free() {
       sync();
@@ -153,12 +216,12 @@ export function createCamera(stage: Stage) {
     robot(next: number) {
       mode = 'robot';
       slot = next;
-      goal = undefined;
+      asked();
     },
     update(dt: number, sight: Sight) {
       if (mode === 'reveal') {
         flown += dt;
-        const to = topPose(stage.camera.fov, stage.camera.aspect);
+        const to = topPose(stage.camera.fov, stage.camera.aspect, overhead.ground, overhead.clear);
         const at = flight(from!, to, flown);
         pose.position.copy(at.position);
         pose.aim.copy(at.aim);
@@ -168,6 +231,9 @@ export function createCamera(stage: Stage) {
         }
         return;
       }
+      // Explorers are still noted while it is held or another view is up, so that
+      // news is not lost and old news goes stale.
+      director.step(dt, { ...sight, busy: sight.busy || sight.tool || mode !== 'director' });
       if (mode === 'free') {
         controls.target.x = Math.max(-COLS / 2, Math.min(COLS / 2, controls.target.x));
         controls.target.z = Math.max(-ROWS / 2, Math.min(ROWS / 2, controls.target.z));
@@ -175,8 +241,6 @@ export function createCamera(stage: Stage) {
         pose.aim.copy(controls.target);
         return;
       }
-      // Explorers are still noted while it is held, so that news is not lost.
-      if (mode === 'director') director.step(dt, sight);
       finishing = Math.max(0, finishing - dt);
       if (!sight.busy || finishing > 0) {
         clock += dt;
@@ -199,9 +263,10 @@ export function createCamera(stage: Stage) {
       }
       if (!press) sync();
     },
-    /** Rises over the whole board; with `still`, is there at once. */
-    reveal(still: boolean): Promise<void> {
+    /** Rises over `ground`, leaving `clear` of the top empty; with `still`, is there at once. */
+    reveal(still: boolean, ground?: THREE.Vector3[], clear?: number): Promise<void> {
       mode = 'reveal';
+      overhead = { ground, clear };
       from = { position: pose.position.clone(), aim: pose.aim.clone() };
       flown = still ? FLIGHT_S : 0;
       return new Promise((resolve) => (arrived = resolve));

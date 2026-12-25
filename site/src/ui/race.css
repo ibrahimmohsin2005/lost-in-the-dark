@@ -162,6 +162,11 @@
   font-size: clamp(15px, 1.05vw, 19px);
   white-space: nowrap;
 }
+.race-turn {
+  margin: 4px 0 0;
+  font-size: clamp(15px, 1vw, 19px);
+  opacity: 0.85;
+}
 .race-note {
   min-height: 2.6em;
   margin: 6px 0 0;
@@ -385,7 +390,7 @@
 
 .race-card p.one-race {
   margin: 10px 0 0;
-  font-size: 16px;
+  font-size: clamp(16px, 1.46vw, 29px);
 }
 
 /* Waiting for the networks. */
@@ -609,7 +614,7 @@
   align-items: baseline;
   gap: 14px;
   padding: 6px 18px;
-  font: 900 clamp(18px, 1.45vw, 28px) var(--head);
+  font: 900 clamp(18px, 1.47vw, 29px) var(--head);
   color: var(--ink);
   background: var(--parch);
   border-left: 14px solid var(--own);

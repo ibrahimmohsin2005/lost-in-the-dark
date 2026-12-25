@@ -70,9 +70,11 @@ export function createHud(name: string, actions: HudActions, recorded = false) {
     return [kind, node] as const;
   });
   const hint = el('p', { class: 'race-note', role: 'status', 'data-testid': 'note' }, '');
+  const turn = el('p', { class: 'race-turn', 'data-testid': 'turn', hidden: '' }, 'Right-drag or two fingers turns the view.');
   const pick = (kind: EditKind | null) => {
     if (kind && (recorded || tools[0]![1].disabled)) return;
     for (const [k, node] of tools) node.setAttribute('aria-pressed', String(k === kind));
+    turn.hidden = !kind;
     hint.textContent = kind ? `Now click a spot in the maze to ${kind} a wall.` : '';
     actions.tool(kind);
   };
@@ -88,7 +90,7 @@ export function createHud(name: string, actions: HudActions, recorded = false) {
     el('ul', { class: 'runners' }, ...[...cards.values()].map((c) => c.card)),
     recorded
       ? el('div', { class: 'changes' }, el('h3', {}, 'Replay'), el('p', { class: 'race-note' }, 'The race just run, as it happened. The walls cannot be changed.'))
-      : el('div', { class: 'changes' }, el('h3', {}, 'Change the maze'), el('div', { class: 'pair' }, ...tools.map(([, n]) => n)), hint),
+      : el('div', { class: 'changes' }, el('h3', {}, 'Change the maze'), el('div', { class: 'pair' }, ...tools.map(([, n]) => n)), hint, turn),
     el(
       'div',
       { class: 'controls' },

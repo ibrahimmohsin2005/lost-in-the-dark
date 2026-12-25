@@ -152,7 +152,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
   };
   const look = (mode: 'director' | 'free' | 'robot', slot = 0) => {
     if (reveal) return;
-    if (mode === 'director') camera.follow();
+    if (mode === 'director') camera.follow(!!tool && !over);
     else if (mode === 'free') camera.free();
     else camera.robot(slot);
     solo(mode === 'robot' ? slot : null);
@@ -197,6 +197,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
     },
     tool(kind) {
       tool = kind;
+      camera.armed(!!kind);
       if (kind) {
         pickedAt = now;
         camera.widen();
@@ -222,7 +223,10 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
   );
 
   let kept: Recording | undefined = recording;
+  /** A failed race has its own card: no result goes over it. */
+  let broken = false;
   const showResult = () => {
+    if (broken) return;
     kept ??= { ids, frames: recorder.frames, final: frame!, changes };
     const byId = new Map(kept.final.robots.map((r) => [r.id, r]));
     picker.hide();
@@ -232,6 +236,9 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
 
   /** The race is lost: this card stays, and no result follows it. */
   const fail = (words: string) => {
+    broken = true;
+    // A reveal under way is over at once.
+    reveal?.skip();
     clearHeadings();
     over = true;
     outro = 0;
@@ -304,7 +311,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
       if (runner.end === 'error' && !recording) engine.spoil();
     }
     hud.time(next.t);
-    hud.rate(next.rate, speed);
+    // What the computer managed was said at the time, not of a replay.
+    if (!recording) hud.rate(next.rate, speed);
     if (first) {
       dungeon.settle();
       void dungeon.walls.rise();
@@ -370,7 +378,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
       // Any key ends the show; one on a button also presses it.
       if (!event.metaKey && !event.ctrlKey && !event.altKey) {
         if (!(event.target instanceof HTMLButtonElement)) event.preventDefault();
-        reveal.skip();
+        if (!event.repeat) reveal.ask();
       }
       return;
     }
@@ -390,11 +398,10 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
   };
   const skip = (event: PointerEvent) => {
     // A button does its own work.
-    if (reveal && !reveal.finished && !(event.target as Element).closest('button')) reveal.skip();
+    if (reveal && !reveal.finished && !(event.target as Element).closest('button')) reveal.ask();
   };
   const pointed = (event: PointerEvent) => void (pointer = { x: event.clientX, y: event.clientY });
   const gone = () => void (pointer = null);
-  const entered = () => void (tool && !over && camera.widen());
   const canvas = stage.renderer.domElement;
   document.addEventListener('visibilitychange', hidden);
   canvas.addEventListener('webglcontextlost', lostView);
@@ -404,7 +411,6 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
   canvas.addEventListener('pointermove', pointed);
   canvas.addEventListener('pointerdown', pointed);
   canvas.addEventListener('pointerleave', gone);
-  canvas.addEventListener('pointerenter', entered);
 
   const debug: Record<string, unknown> = {
     truth,
@@ -419,6 +425,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
     /** The worker says no more about this race. */
     mute: () => post({ type: 'stop' }),
     view: () => ({ mode: camera.mode, slot: camera.slot, shot: camera.director.shot, position: stage.camera.position.toArray() }),
+    /** Wall changes sent to the worker so far. */
+    edits: () => edits,
     visible: () => dungeon.robots.filter((r) => r.object.visible).map((r) => r.id),
     revealed: () => !!reveal?.finished,
     /** The candidate lines on screen: their probabilities and where each ends on the page. */
@@ -488,6 +496,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
         stands: dungeon.robots.map((r) => r.object.position),
         explorers: ids.map((id) => ({ id, gain: gain.get(id)!, done: frame?.robots.find((r) => r.id === id)?.status === 'done' })),
         busy: !over && holding({ now, tool: !!tool, over: !!pointer, pickedAt, usedAt }),
+        tool: !over && !!tool,
       });
       choices();
       // Where the figures now stand, for the tests that watch every frame.
@@ -515,7 +524,6 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
       canvas.removeEventListener('pointermove', pointed);
       canvas.removeEventListener('pointerdown', pointed);
       canvas.removeEventListener('pointerleave', gone);
-      canvas.removeEventListener('pointerenter', entered);
       reveal?.dispose();
       candidates.dispose();
       camera.dispose();

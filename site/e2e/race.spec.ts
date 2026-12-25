@@ -76,6 +76,7 @@ test('a race on the first map runs to its result, and can be run again', async (
   await running(page);
   await expect(ranking(page)).toBeHidden();
   await button(page, 'End race').click();
+  await page.waitForTimeout(900); // until then a key is the race's, not the reveal's
   await page.keyboard.press('Escape'); // past the reveal
   await expect(ranking(page)).toContainText('Still exploring when the race ended');
   await page.getByRole('dialog').getByRole('button', { name: 'Edit maze' }).click();

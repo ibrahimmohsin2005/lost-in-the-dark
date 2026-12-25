@@ -8,7 +8,7 @@ import { CELL, COLS, ROWS } from '../engine/grid';
 import type { RobotId } from '../engine/policy';
 import { FLOOR, UNKNOWN, WALL } from '../dungeon/known';
 import { NOISE, uniforms } from '../dungeon/shade';
-import { FLIGHT_S, type createCamera } from '../scene/camera';
+import { FLIGHT_S, mazePoints, type createCamera } from '../scene/camera';
 import type { Dungeon } from '../scene/dungeon';
 import { createRoutes } from '../scene/routes';
 import { ROBOT_COLOURS, ROBOT_NAMES } from '../scene/robots';
@@ -24,6 +24,8 @@ const ROUTES_S = 4;
 const AFTER_S = 1.3;
 /** How often the burnt ground is laid as stone. */
 const STEP_S = 0.22;
+/** Until it has been seen this long, a press or a key does not end it. */
+const SKIP_AFTER = 0.7;
 
 /** The front of the burning: a ring of embers running out over the board. */
 function embers(centre: THREE.Vector2) {
@@ -92,7 +94,7 @@ export function createReveal({ stage, dungeon, camera, truth, start, ways, host,
     return { figure, item, length };
   });
   const legend = el('div', { class: 'reveal-legend', 'data-testid': 'reveal' }, el('h2', {}, 'The whole dungeon'), el('ul', {}, ...counts.map((c) => c.item)));
-  const skipper = button('Skip', 'btn reveal-skip', () => self.skip());
+  const skipper = button('Skip', 'btn reveal-skip', () => self.ask());
   const veil = el('div', { class: 'reveal-veil' });
   host.append(legend, skipper);
   if (still) host.append(veil);
@@ -121,7 +123,11 @@ export function createReveal({ stage, dungeon, camera, truth, start, ways, host,
   };
 
   dungeon.fog.burnAway();
-  void camera.reveal(still);
+  dungeon.walls.spread(true);
+  // The maze fills the picture below the title and the counters.
+  const canvas = stage.renderer.domElement;
+  const clear = (legend.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top + 14) / canvas.clientHeight;
+  void camera.reveal(still, mazePoints(truth), clear);
   if (still) burn(furthest);
 
   const self = {
@@ -149,6 +155,10 @@ export function createReveal({ stage, dungeon, camera, truth, start, ways, host,
       }
       draw(Math.max(0, Math.min(1, (t - ROUTES_FROM) / ROUTES_S)) * longest);
       if (t >= ROUTES_FROM + ROUTES_S + AFTER_S) finish();
+    },
+    /** The audience asks to skip: not by a press or key meant for the race. */
+    ask() {
+      if (t >= SKIP_AFTER) self.skip();
     },
     /** Straight to the end. */
     skip() {
