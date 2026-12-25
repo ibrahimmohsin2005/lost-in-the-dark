@@ -10,8 +10,15 @@ import type { Stage } from '../scene/stage';
 
 const HEIGHT = 0.6;
 const COLOUR: Record<EditKind, number> = { drop: 0x8fa6d8, smash: 0xd99a35 };
+const GREY = 0x6e6a66;
 
-export function createPicker(stage: Stage, tool: () => EditKind | null, choose: (kind: EditKind, c: number, r: number) => void) {
+export function createPicker(
+  stage: Stage,
+  tool: () => EditKind | null,
+  choose: (kind: EditKind, c: number, r: number) => void,
+  /** Whether it would be turned down where it is: the marker is grey there. */
+  refused: (kind: EditKind, c: number, r: number) => boolean,
+) {
   const canvas = stage.renderer.domElement;
   const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthTest: false, depthWrite: false });
   const cursor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material);
@@ -36,14 +43,24 @@ export function createPicker(stage: Stage, tool: () => EditKind | null, choose: 
     return u < 0 || v < 0 || u > COLS || v > ROWS ? null : { c: Math.round(u) - 1, r: Math.round(v) - 1 };
   };
 
+  let over: { c: number; r: number } | null = null;
+  let grey = false;
+  /** Explorers walk under a still pointer, so this is asked every frame. */
+  const paint = () => {
+    const kind = tool();
+    if (!cursor.visible || !kind || !over) return;
+    grey = refused(kind, over.c, over.r);
+    const colour = grey ? GREY : COLOUR[kind];
+    material.color.set(colour);
+    line.color.set(colour);
+  };
   const move = (event: PointerEvent) => {
     const kind = tool();
-    const at = kind && block(event);
-    cursor.visible = !!at;
-    if (!at) return;
-    material.color.set(COLOUR[kind!]);
-    line.color.set(COLOUR[kind!]);
-    cursor.position.set(at.c + 1 - COLS / 2, HEIGHT, at.r + 1 - ROWS / 2);
+    over = kind ? block(event) : null;
+    cursor.visible = !!over;
+    if (!over) return;
+    cursor.position.set(over.c + 1 - COLS / 2, HEIGHT, over.r + 1 - ROWS / 2);
+    paint();
   };
   const down = (event: PointerEvent) => {
     const kind = tool();
@@ -62,6 +79,8 @@ export function createPicker(stage: Stage, tool: () => EditKind | null, choose: 
 
   return {
     hide: leave,
+    update: paint,
+    marker: () => ({ shown: cursor.visible, grey }),
     /** Where the middle of the block with top-left cell (c, r) is on the page. */
     screenOf(c: number, r: number) {
       const box = canvas.getBoundingClientRect();

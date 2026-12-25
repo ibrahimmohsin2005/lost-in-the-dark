@@ -166,6 +166,10 @@ export interface RobotView {
   setLit(amount: number): void;
   /** A brief flare of its ring, as its sensor turns. */
   sweep(): void;
+  /** Its own flame leaps up: it has just come upon a changed wall. */
+  notice(): void;
+  /** How far the flame is still leaping, 1 as it starts. */
+  readonly alert: number;
   /** Holds one moment of the walk, for still pictures. */
   hold(stride: number): void;
   /** Its fire now: colour, hotter heart, size and how strongly it lights. */
@@ -269,10 +273,19 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
   let breaking = 0; // weight of the stuck clip
   let clock = 0;
   let flare = 0;
+  let alert = 0;
   let dim = 1;
   let lit = 1;
   const glow = () => ((circle.material as THREE.ShaderMaterial).uniforms.uGain!.value = lit * (1 + flare * 0.8) * (0.4 + 0.6 * dim));
   let last: Spot | undefined;
+
+  /** Its flame as it burns when nothing has just happened. */
+  const steady = (time: number): ReturnType<RobotView['fire']> => {
+    if (state !== 'stuck' && state !== 'trapped') return { colour: own, size: 0.3 * ember * lit, power: 1.25 * ember * dim * lit };
+    // A guttering flame: uneven, and now and then nearly out.
+    const k = state === 'trapped' ? 0.85 + 0.15 * Math.sin(time * 4) : Math.sin(time * 31) + Math.sin(time * 17.3) + Math.sin(time * 5.7) > -0.9 ? 1 : 0.35;
+    return { colour: new THREE.Color(RED), size: 0.36 * (0.55 + 0.45 * k) * ember, power: 1.25 * (0.4 + 0.6 * k) * ember * dim };
+  };
 
   const settle = () => {
     object.updateMatrixWorld(true);
@@ -334,6 +347,12 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
     sweep() {
       flare = 1;
     },
+    notice() {
+      flare = alert = 1;
+    },
+    get alert() {
+      return alert;
+    },
     hold(at) {
       heading = want;
       phase = at;
@@ -342,10 +361,9 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       animate();
     },
     fire(time) {
-      if (state !== 'stuck' && state !== 'trapped') return { colour: own, size: 0.3 * ember * lit, power: 1.25 * ember * dim * lit };
-      // A guttering flame: uneven, and now and then nearly out.
-      const k = state === 'trapped' ? 0.85 + 0.15 * Math.sin(time * 4) : Math.sin(time * 31) + Math.sin(time * 17.3) + Math.sin(time * 5.7) > -0.9 ? 1 : 0.35;
-      return { colour: new THREE.Color(RED), size: 0.36 * (0.55 + 0.45 * k) * ember, power: 1.25 * (0.4 + 0.6 * k) * ember * dim };
+      const burning = steady(time);
+      if (!alert) return burning;
+      return { ...burning, size: burning.size * (1 + 2.2 * alert), power: burning.power * (1 + 1.6 * alert) };
     },
     update(dt) {
       clock += dt;
@@ -362,6 +380,7 @@ function createRobot(id: RobotId, cast: Cast, env: THREE.Texture | null): RobotV
       if (heading === undefined) heading = want;
       else heading += Math.atan2(Math.sin(want - heading), Math.cos(want - heading)) * Math.min(1, dt * 9);
       flare = Math.max(0, flare - dt * 2);
+      alert = Math.max(0, alert - dt * 1.4);
       glow();
       animate();
     },

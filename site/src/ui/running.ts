@@ -10,6 +10,7 @@ import { createFollower, type Point } from './follow';
 import { createPicker } from './picker';
 import { RACERS } from './racers';
 import { createHud } from './raceHud';
+import { createStuckWatch, refused } from './sabotage';
 import type { RaceContext, Screen } from './screen';
 import { createCountdown, editWords, GOAL } from './words';
 
@@ -53,6 +54,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   let noteLeft = 0;
   const countdown = createCountdown();
   const followers = new Map<RobotId, ReturnType<typeof createFollower>>();
+  const watches = ids.map(createStuckWatch);
   const started = () => !!frame && intro <= 0;
 
   const halted = () => paused || away || blind;
@@ -67,6 +69,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
   };
 
   const clearHeadings = () => ids.forEach((_, i) => dungeon.headings.aim(i, null));
+  /** World units of a spot in maze pixels. */
+  const world = ({ x, y }: Point) => ({ x: x / CELL - COLS / 2, z: y / CELL - ROWS / 2 });
 
   const finishNow = () => {
     clearHeadings();
@@ -109,6 +113,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     stage,
     () => (over ? null : tool),
     (kind, c, r) => engine.post({ type: 'edit', id: ++edits, kind, c, r }),
+    (kind, c, r) => !!frame && refused(kind, c, r, frame.robots),
   );
 
   const showResult = () => {
@@ -133,9 +138,9 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     // The walls changed by hand first: what was seen after it is newer.
     for (const event of next.events) {
       if (event.type !== 'edit') continue;
+      dungeon.effects[event.kind](event.c, event.r);
       for (let dr = 0; dr < 2; dr++)
         for (let dc = 0; dc < 2; dc++) {
-          dungeon.walls.setCell(event.c + dc, event.r + dr, event.kind === 'drop', event.kind);
           truth[(event.r + dr) * COLS + event.c + dc] = event.kind === 'drop' ? 0 : 1;
         }
       countdown.restart();
@@ -159,7 +164,18 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
       const lost = runner.end === 'trapped' || (runner.status === 'trapped' && runner.waiting !== 'stopped');
       const stuck = runner.end === 'stuck' || runner.status === 'stuck';
       // Its network's own choice; nothing once the race is called.
-      dungeon.headings.aim(ids.indexOf(runner.id), runner.target && !next.done ? { x: runner.target.x / CELL - COLS / 2, z: runner.target.y / CELL - ROWS / 2 } : null);
+      const slot = ids.indexOf(runner.id);
+      dungeon.headings.aim(slot, runner.target && !next.done ? world(runner.target) : null);
+      // Each place it comes to is a turn of the trail; a try it was refused is a pass too.
+      let passes = 0;
+      for (const e of next.events) {
+        if (e.robot !== runner.id) continue;
+        if (e.type === 'arrive') dungeon.effects.walked(slot, world(e));
+        if (e.type === 'arrive' || e.type === 'refused') passes++;
+        if (e.type === 'notice') view.notice();
+      }
+      if (first) dungeon.effects.walked(slot, world(runner));
+      dungeon.effects.stuckTrail(slot, watches[slot]!.heat(stuck, passes));
       view.setState(lost ? 'trapped' : stuck ? 'stuck' : runner.status === 'done' ? 'done' : 'ok');
       hud.runner(runner);
       if (runner.end === 'error') engine.spoil();
@@ -241,6 +257,9 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
     known: dungeon.fog.known,
     drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
     screenOf: picker.screenOf,
+    marker: picker.marker,
+    effects: () => ({ ...dungeon.effects.stats(), trails: dungeon.effects.trails() }),
+    alerts: () => dungeon.robots.map((r) => ({ id: r.id, alert: r.alert })),
     headings: () => dungeon.headings.marks(),
     breakModel: (robot: RobotId) => engine.post({ type: 'break', robot }),
     /** The worker says no more about this race. */
@@ -264,6 +283,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again }: Contr
         const runner = frame!.robots.find((r) => r.id === id)!;
         dungeon.robots[i]!.setPose(at.x + offset.x, at.y + offset.y, runner.heading);
       }
+      picker.update();
       dungeon.update(dt);
       // Where the figures now stand, for the tests that watch every frame.
       if (import.meta.env.DEV) (debug.sample as (() => void) | undefined)?.();

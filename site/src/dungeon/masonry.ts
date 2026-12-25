@@ -17,12 +17,12 @@ const DIM = 0.45;
 /** Room for this many stones of one kind, more than any 40 x 30 maze lays. */
 const ROOM = 6000;
 
-interface Laid {
+export interface Laid {
   mesh: THREE.InstancedMesh;
   set(list: readonly Block[], tints?: (b: Block) => THREE.Color): void;
 }
 
-function laid(stone: ReturnType<typeof chamfered>, material: THREE.Material, base: THREE.Color, spread: number, room = ROOM): Laid {
+export function laid(stone: ReturnType<typeof chamfered>, material: THREE.Material, base: THREE.Color, spread: number, room = ROOM): Laid {
   const geometry = stone.geometry.clone();
   const mesh = new THREE.InstancedMesh(geometry, material, room);
   const cells = new THREE.InstancedBufferAttribute(new Float32Array(room * 2), 2);

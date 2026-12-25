@@ -39,7 +39,8 @@ type Waiting = 'trapped' | 'stopped' | 'walled in';
 export type RaceEvent = { t: number; robot?: RobotId } & (
   | { type: 'decide'; x: number; y: number; target: Spot; moves: (Spot & { score: number })[] }
   | { type: 'arrive'; x: number; y: number; bounced: boolean }
-  | { type: 'sense' | 'stuck' | 'freed' }
+  /** `notice`: it has just reacted to a changed wall. */
+  | { type: 'sense' | 'stuck' | 'freed' | 'notice' }
   | { type: 'refused'; target: Spot }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'trapped'; reason: Waiting }
@@ -310,9 +311,13 @@ export class Race {
     if (s.back ? s.at > EPSILON : s.length - s.at > EPSILON) return;
 
     runner.segment = null;
-    if (s.back) runner.explorer.refuse(s.to);
-    else runner.explorer.arrive(s.to);
-    if (s.back) runner.explorer.look();
+    let changed = false;
+    if (s.back) {
+      runner.explorer.refuse(s.to);
+      runner.explorer.look();
+    } else changed = runner.explorer.arrive(s.to);
+    // What it remembered is not what it now sees.
+    if (changed) this.notice(runner);
     this.emit({ t: this.t, robot: runner.id, type: 'arrive', ...centre(runner.explorer.pos), bounced: s.back });
     this.sensed(runner);
     runner.mode = 'decide';
@@ -340,6 +345,10 @@ export class Race {
     runner.mode = 'done';
     runner.end = reason;
     this.emit({ t: this.t, robot: runner.id, type: 'done', reason });
+  }
+
+  private notice(runner: Runner): void {
+    this.emit({ t: this.t, robot: runner.id, type: 'notice' });
   }
 
   private async decide(runner: Runner): Promise<void> {
@@ -452,7 +461,8 @@ export class Race {
         if (runner.mode === 'wait') runner.mode = 'decide';
       }
       // Seen or not, nobody walks into a wall.
-      if (runner.mode === 'move') this.referee(runner);
+      const turned = runner.mode === 'move' && this.referee(runner);
+      if (sees || turned) this.notice(runner);
     });
     for (const runner of opened.length ? racing : []) {
       const { belief } = runner.explorer;
@@ -465,6 +475,8 @@ export class Race {
       runner.changes++;
       this.sensed(runner);
       if (runner.mode === 'wait') runner.mode = 'decide';
+      // Not again for one that saw it for itself.
+      if (!this.events.some((e) => e.type === 'notice' && e.robot === runner.id && e.t === this.t)) this.notice(runner);
     }
     return { ok: true, ...(opened.length && { announced: true as const }), ...(unseen.length && { unseen: unseen.length === cells.length ? ('all' as const) : ('part' as const) }) };
   }
@@ -477,8 +489,9 @@ export class Race {
   /**
    * After an edit, for an explorer between two points: go on if the rest of the
    * way is clear, else turn round, and if both ways are blocked stand still.
+   * True if that made it do something else.
    */
-  private referee(runner: Runner): void {
+  private referee(runner: Runner): boolean {
     const s = runner.segment!;
     const [x, y] = pixel(runner);
     const here = Math.abs(x - s.from[0]) + Math.abs(y - s.from[1]); // its place in the walk
@@ -489,6 +502,7 @@ export class Race {
     if (clear(s.back)) {
       s.held = false;
       this.free(runner);
+      return false;
     } else if (clear(!s.back)) {
       s.back = !s.back;
       s.held = false;
@@ -497,11 +511,14 @@ export class Race {
       runner.turnedBack++;
       this.emit({ t: this.t, robot: runner.id, type: 'bounce', ...position(runner) });
     } else {
+      const caught = !s.held;
       s.held = true;
       if (!runner.trapped) this.emit({ t: this.t, robot: runner.id, type: 'trapped', reason: 'walled in' });
       runner.trapped = true;
       runner.waiting = 'walled in';
+      return caught;
     }
+    return true;
   }
 
   /** No more edits: whoever is waiting for one, now or later, ends. */

@@ -13,6 +13,9 @@ const blank = () => {
   return t;
 };
 
+/** How many impact lights can burn at once. */
+export const FLASHES = 4;
+
 export const uniforms = {
   uTorchL: { value: blank() as THREE.Texture },
   uTorchF: { value: blank() as THREE.Texture },
@@ -25,6 +28,8 @@ export const uniforms = {
   uField: { value: blank() as THREE.Texture },
   uWallBlur: { value: blank() as THREE.Texture },
   uTime: { value: 0 },
+  /** Brief lights where stone strikes: a place, and in w its strength, 0 when out. */
+  uFlashes: { value: Array.from({ length: FLASHES }, () => new THREE.Vector4()) },
 };
 
 export const NOISE = /* glsl */ `
@@ -150,6 +155,7 @@ vDW = (modelMatrix * dw).xyz;`,
 varying vec3 vDW;
 uniform sampler2D uTorchL, uTorchF, uFlameL, uFlameF, uWallBlur;
 uniform float uTime;
+uniform vec4 uFlashes[${FLASHES}];
 ${rim ? 'uniform vec3 uRim;' : ''}
 ${hides ? 'varying float vFade;' : ''}
 ${maps ? 'uniform sampler2D uDiff, uNor, uArm; uniform float uScale, uBump;' : ''}
@@ -248,6 +254,13 @@ float grime = 0.0;
     RE_Direct(baked, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
     reflectedLight.indirectDiffuse += irradiance * material.diffuseColor * 0.16 * (i == 0 ? ${take[0].toFixed(2)} : ${take[1].toFixed(2)});
   }
+}
+for (int i = 0; i < ${FLASHES}; i++) {
+  if (uFlashes[i].w <= 0.0) continue;
+  vec3 to = uFlashes[i].xyz - vDW;
+  float reach = uFlashes[i].w / (1.0 + dot(to, to) * 0.11);
+  // Never on ground nobody has seen.
+  reflectedLight.indirectDiffuse += vec3(1.0, 0.6, 0.28) * reach * (0.5 + max(dot(worldN, normalize(to)), 0.0)) * material.diffuseColor * knownAt(vDW.xz);
 }`,
       )
       .replace(

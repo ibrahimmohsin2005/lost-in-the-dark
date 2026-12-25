@@ -14,7 +14,7 @@ import { cellRock, COVER, rockPlan, ruins, type RockPlan, type Ruins, type Solid
 import { uniforms } from '../dungeon/shade';
 import { createStory } from '../dungeon/story';
 
-/** `drop` and `smash` will fall and break; until then every change is shown the same way. */
+/** A `smash` is gone at once, its pieces drawn by the effects; the rest dissolve over. */
 export type SetMode = 'drop' | 'smash' | 'instant';
 
 export interface Walls {
@@ -26,7 +26,11 @@ export interface Walls {
   /** Build for this knowledge, over the next calls of `step`. */
   setKnown(known: Known): void;
   /** A known cell becomes wall or floor. An unknown one is left to be discovered. */
-  setCell(c: number, r: number, wall: boolean, mode: SetMode): void;
+  setCell(c: number, r: number, wall: boolean, mode: SetMode): boolean;
+  /** Draws this cell as floor, whatever is known, until it is released: a wall still falling. */
+  hold(cell: number): void;
+  /** Stands a held wall up at once. */
+  release(cell: number): void;
   /** Does one stage of a waiting rebuild; true when it has just finished one. */
   step(): boolean;
   /** Advances the fading; dt is in seconds. */
@@ -141,6 +145,17 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
   let fading = false;
   let risen: (() => void) | undefined;
   const leaving = new Map<number, Leaving>();
+  /** Cells held as floor, and those whose next change is shown at once. */
+  const held = new Set<number>();
+  const snap = new Set<number>();
+  /** Cells a wall is being put on, which its stones dissolve on to. */
+  const appearing = new Set<number>();
+  let snapping: number[] = [];
+  const target = (i: number) => (held.has(i) ? FLOOR : wanted[i]!);
+  const current = () => built.every((v, i) => v === target(i));
+  const due = () => {
+    if (stage === 0 && !current()) stage = 1;
+  };
 
   const stones = () => {
     for (let i = 0; i < built.length; i++)
@@ -148,7 +163,15 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
         things[i] = 0;
         fading = true;
       }
-    built.set(wanted);
+    for (const i of appearing) {
+      if (target(i) !== WALL || built[i] === WALL) continue;
+      things[i] = 0;
+      fading = true;
+    }
+    for (let i = 0; i < built.length; i++) built[i] = target(i);
+    appearing.clear();
+    snapping = [...snap];
+    snap.clear();
     plan = layout(built, plan);
     fallen = ruins(built, fallen);
     masonry.stones(plan, fallen, built);
@@ -173,6 +196,12 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
       stone[cell] = 0;
       fading = true;
     }
+    // Stone that falls or breaks changes there and then.
+    for (const cell of snapping) {
+      stone[cell] = 1;
+      things[cell] = 1;
+      left = leaving.delete(cell) || left;
+    }
     rock = next;
     masonry.rock(rock);
     if (left) masonry.leaving(leaving);
@@ -194,14 +223,29 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
     built,
     setKnown(known) {
       wanted.set(known);
-      if (stage === 0 && !wanted.every((v, i) => v === built[i])) stage = 1;
+      due();
     },
-    setCell(c, r, wall) {
-      if (!inside(c, r)) return;
+    setCell(c, r, wall, mode) {
+      if (!inside(c, r)) return false;
       heard(c, r, wall);
-      if (wanted[r * COLS + c] === UNKNOWN) return;
-      wanted[r * COLS + c] = wall ? WALL : FLOOR;
-      if (stage === 0 && wanted[r * COLS + c] !== built[r * COLS + c]) stage = 1;
+      const i = r * COLS + c;
+      const next = wall ? WALL : FLOOR;
+      if (wanted[i] === UNKNOWN || wanted[i] === next) return false;
+      wanted[i] = next;
+      if (mode === 'smash') snap.add(i);
+      if (mode === 'drop') appearing.add(i);
+      due();
+      return true;
+    },
+    hold(cell) {
+      held.add(cell);
+      due();
+    },
+    release(cell) {
+      if (!held.delete(cell)) return;
+      snap.add(cell);
+      appearing.delete(cell);
+      due();
     },
     step() {
       if (stage === 1) {
@@ -211,7 +255,7 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
       }
       if (stage !== 2) return false;
       cut();
-      stage = wanted.every((v, i) => v === built[i]) ? 0 : 1;
+      stage = current() ? 0 : 1;
       return true;
     },
     update(dt) {
@@ -243,6 +287,8 @@ export function createWalls(assets: Assets, heard: (c: number, r: number, wall: 
       return new Promise<void>((resolve) => (risen = resolve));
     },
     settle() {
+      held.clear();
+      due();
       while (stage) self.step();
       things.fill(1);
       stone.fill(1);

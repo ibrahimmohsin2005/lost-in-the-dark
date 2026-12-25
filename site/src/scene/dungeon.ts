@@ -14,6 +14,7 @@ import { createLightMap, PER_UNIT, type Source } from '../dungeon/lightmap';
 import { braziers, EDGE_Y, edgeTorches, TORCH_OUT, TORCH_Y } from '../dungeon/props';
 import { uniforms } from '../dungeon/shade';
 import { candleFlames } from '../dungeon/story';
+import { createEffects, type Effects } from './effects';
 import { createFog, type Fog } from './fog';
 import type { Tier } from './quality';
 import { createHeadings } from './heading';
@@ -55,6 +56,8 @@ export interface Dungeon {
   walls: Walls;
   fog: Fog;
   robots: RobotView[];
+  /** Walls falling and breaking, and stuck explorers' trails. */
+  effects: Effects;
   /** Where each is heading, by the same slot. */
   headings: ReturnType<typeof createHeadings>;
   /** Advances everything by dt seconds. */
@@ -95,7 +98,9 @@ export function createDungeon(options: DungeonOptions): Dungeon {
   uniforms.uTorchF.value = torchLight.from;
   uniforms.uFlameL.value = flameLight.light;
   uniforms.uFlameF.value = flameLight.from;
-  stage.scene.add(walls.object, fog.object, ...robots.map((r) => r.object), flames.object, headings.object);
+  // Before the tags, so that they follow the camera as it is shaken.
+  const effects = createEffects(stage, assets, walls, robots.length);
+  stage.scene.add(walls.object, fog.object, ...robots.map((r) => r.object), flames.object, headings.object, effects.object);
   const tags = createTags(host, robots);
   const canvas = stage.renderer.domElement;
   // After whatever moved the camera or the explorers this frame.
@@ -214,6 +219,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
     walls,
     fog,
     robots,
+    effects,
     headings,
     longest,
     lightLag: () =>
@@ -236,6 +242,8 @@ export function createDungeon(options: DungeonOptions): Dungeon {
         seen = fog.version;
         walls.setKnown(fog.known);
       }
+      // First, so that a wall which lands this frame is laid this frame.
+      timed('effects', () => effects.update(step));
       const started = performance.now();
       const built = walls.step();
       if (performance.now() - started > 0.05) {
@@ -294,6 +302,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
       stage.setTier(tier);
       fog.setLayers(tier >= 2 ? 1 : 3);
       flames.setSparks(tier < 2);
+      effects.setTier(tier);
     },
     dispose() {
       canvas.removeEventListener('webglcontextrestored', restored);
@@ -301,6 +310,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
       tags.dispose();
       robots.forEach((r) => r.dispose());
       headings.dispose();
+      effects.dispose();
       walls.dispose();
       fog.dispose();
       flames.dispose();

@@ -452,13 +452,17 @@ export class Explorer {
     return 'moved';
   }
 
-  /** It has got to `target`; whoever moved it there adds up the distance. */
-  arrive(target: Point): void {
+  /**
+   * It has got to `target`; whoever moved it there adds up the distance. True if
+   * looking from there changed something it knew.
+   */
+  arrive(target: Point): boolean {
     this.pos = target;
     this.visited.add(target[1] * WIDTH + target[0]);
-    this.look();
+    const changed = this.look();
     this.spots.push(target);
     this.count();
+    return changed;
   }
 
   /** The way to `target` was blocked, and it is still where it was. */
