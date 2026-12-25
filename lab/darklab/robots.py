@@ -42,8 +42,9 @@ from darklab.grid import CELL, Maze, start_px
 from darklab.world import FREE_PX, SENSOR_RANGE, Belief, World
 
 MODELS = Path(__file__).resolve().parents[2] / "site" / "public" / "models"
-# A node's utility below this becomes 0.
-MIN_UTILITY = {"ariadne": 3, "large": 5, "ours": 5}
+# A node's utility below this becomes 0. `ours` has large's architecture with a
+# lower minimum than its 5: chosen on held-back training mazes (ruling R35).
+MIN_UTILITY = {"ariadne": 3, "large": 5, "ours": 4}
 
 EXPLORED_LEFT = 250  # explored: at most this many reachable pixels unseen
 STUCK_WINDOW, STUCK_SPOTS = 20, 2

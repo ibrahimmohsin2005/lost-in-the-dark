@@ -21,7 +21,7 @@ const STUCK_WINDOW = 20;
 const STUCK_SPOTS = 2;
 const DROP_MARGIN = 14; // a block this close to the robot is not dropped
 /** On the uniform graph, a node's utility below this becomes 0. */
-const MIN_UTILITY: Record<Exclude<RobotId, 'hdplanner'>, number> = { ariadne: 3, large: 5, ours: 5 };
+const MIN_UTILITY: Record<Exclude<RobotId, 'hdplanner'>, number> = { ariadne: 3, large: 5, ours: 4 };
 
 /** What an explorer knows of one cell. */
 export const UNKNOWN_CELL = 0;
