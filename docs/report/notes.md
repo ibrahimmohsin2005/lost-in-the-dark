@@ -4,12 +4,12 @@ Material kept for the report, slides and video. Take final numbers from `site/pu
 
 ## 1. Results: 300 test mazes
 
-**Status: snapshot of 2026-12-25 14:29, code at f5a91a8 on branch `train`. NOT REVIEWED YET. `ours` is not in it; adding it changes n and the mean distances a little.**
+**Status: snapshot of 2026-12-25 14:29, code at f5a91a8 on branch `train`. REVIEWED 2026-12-25: every count, interval, distance and difference was recomputed independently and matches, and 20 of 20 re-raced samples were identical. `ours` is not in it; adding it changes n and the mean distances a little.**
 
-Each cell: share of the 300 mazes finished (95% Wilson interval); mean distance in pixels on the n mazes that every explorer finished in that row. "both" = drops and smashes mixed. Same mazes, start, changes and rules for every explorer. Explorers were not told about changes.
+Each cell: share of the 300 mazes finished (95% Wilson interval); mean distance in pixels on the n mazes that every explorer finished in that row. "both" = drops and smashes mixed. Same mazes, start, rules and PLANNED changes for every explorer. Changes are timed by decision number and stop when a race ends, so explorers do not meet the same number of them (see below). Explorers were not told about changes; the live site does announce a smashed wall if it was already discovered.
 
 ### Main count ("mapped")
-Finished = at most 250 pixels unseen, not counting the empty spot where a wall was smashed out of the explorer's sight.
+Finished = at most 250 pixels unseen of the largest region connected to the start (ground sealed off from it is not required), not counting the empty spot where a wall was smashed out of the explorer's sight.
 
 | Walls | ARiADNE | Large-Scale | HDPlanner | HDPlanner, own 100 px sensor |
 |---|---|---|---|---|
@@ -30,12 +30,13 @@ The same, but the unseen spot of a smashed wall counts against the explorer.
 
 ### What it says
 - Large-Scale has the shortest routes at the shared 80 px sensor range, but finishes clearly fewer mazes when walls are dropped (87.0% against 97.0-97.7%). This is the headline.
-- Why: Large-Scale ignores a spot from which it would see fewer than 5 new frontier points (a fixed setting; ARiADNE uses 3, HDPlanner 2). Dropped walls leave small unseen corners, and it stops early.
-- Smashed walls hardly matter to anyone under the main count.
+- Why: Large-Scale ignores a spot from which it would see fewer than 5 new frontier points (a fixed setting; ARiADNE uses 3; HDPlanner uses 2, counted on a half-size map, so not directly comparable). Dropped walls leave small unseen corners, and it stops early. This explains 29 of its 39 unfinished drop mazes; in the other 10 it got stuck.
+- Under the main count, smashed walls do not stop anyone finishing. Partly that is what the main count is built to do; average routes are still 5-13 px longer than on unchanged mazes (not quite the same set of mazes).
 - Unchanged mazes: differences in the share finished are within noise.
 - HDPlanner was trained with a 100 px sensor, so the shared 80 px range handicaps it. At 100 px its distance is level with Large-Scale's.
 
 ### Must be said beside the numbers
+- **Explorers did not meet equally many changes.** Large-Scale takes shorter steps, so more decisions, so it met more changes (drop: 4.1 due per race against ARiADNE's 3.4). The reviewer re-raced Large-Scale with only the changes ARiADNE met: drop 263 of 300 finished (261 as published, ARiADNE 293), so the headline stands. Under the STRICT count its smash result rises from 180 to 207 (ARiADNE 203), so the strict smash and "both" gaps against Large-Scale say nothing about the explorers. Do not rank by them.
 - The main count was added AFTER the first results were seen, because nearly all strict misses after smashes were only the smashed wall's own unseen spot. Both counts are published.
 - Many differences were tested without correcting for it, so borderline ones may be chance.
 - Paper page numbers in the claims come from the arXiv PDFs, not the IEEE pages.
@@ -43,12 +44,12 @@ The same, but the unseen spot of a smashed wall counts against the explorer.
 
 Details: `task-14-report.md` in `.superpowers/sdd/2026-12-24-lost-in-the-dark/` (not in git).
 
-## 2. Why explorers ignore a path we clear into ground they already know
+## 2. Why explorers rarely use a path we clear into ground they already know
 Asked for by the user, for the report and every other document.
 
-Their goal is to map unseen ground, not to reach an exit, so they head for the edge between seen and unseen ground. If both sides of a new opening are already mapped, it shows nothing new and there is no reason to go. It may still serve as a shortcut. If it opens onto unseen ground, it creates a new edge and can attract them.
+Their goal is to map unseen ground, not to reach an exit, so they head for the edge between seen and unseen ground. If both sides of a new opening are already mapped, it shows nothing new and there is no reason to go. It may still serve as a shortcut. If it opens onto unseen ground, it creates a new edge and can attract them, once they have seen the opening or been told of it, and if the edge is big enough for the model to count.
 
-Measured: 49 changed races, 111 explorer runs, openings between known areas. They walked through the opening in 7 of 111 without being told of it and 6 of 111 when told.
+Measured: 49 changed races, 111 explorer runs, openings between known areas. They walked through the opening in 7 of 111 without being told of it and 6 of 111 when told. (Measured on live-site races during development, not on the 300 test mazes; the raw records were not kept, so re-measure before making it a headline.)
 
 ## 3. We trained our own explorer, and why it did or didn't help
 Asked for by the user. To be filled in when the Colab result is back.
@@ -57,3 +58,5 @@ Asked for by the user. To be filled in when the Colab result is back.
 - Before (200 practice mazes held back, strict count): 199 finished unchanged, 153 changed.
 - Mistake found before the real run: giving up early was scored almost like finishing. Fixed.
 - The rule for picking the best version was set before any result.
+- A setting, not training: Large-Scale's minimum of 5 frontier points lowered to 4. On the 200 held-back mazes the published weights then finish 192 with drops (185 before) and 197 with drops and smashes (195 before), 198 unchanged (199 before), with routes within 1%. `ours` uses 4. The final test also races plain Large-Scale with 4, to separate the setting from the training.
+- "Held back" means held back from OUR training. The authors may have trained the published model on those mazes; the 300 test mazes are not among them.
