@@ -38,6 +38,7 @@ export function statRows(runners: readonly Runner[], timings: Timings): StatRow[
     row('Squares walked to reach 90%', (r) => r.at90, squares, -1, 'not reached'),
     row('Decisions made', (r) => timings[r.id]?.acted ?? 0, String, 0),
     row('Time per decision', (r) => { const t = timings[r.id]; return t?.count ? t.total / t.count : null; }, (v) => `${Math.round(v)} ms`, -1),
+    row('Moves refused by a wall', (r) => r.refused, String, 0),
     row('Turned back by a dropped wall', (r) => r.turnedBack, String, 0),
   ];
   const walked = rows[1]!;

@@ -45,6 +45,10 @@ export interface Stage {
   onFrame(cb: (dt: number) => void): void;
   /** Runs once the camera stands where this frame draws from; returns how to stop. */
   onDraw(cb: () => void): () => void;
+  /** Where the camera stands now. */
+  pose(): Pose;
+  /** Hands the camera to `fly`, asked every frame; null gives it back to `frame`. */
+  pilot(fly: (() => Pose) | null): void;
   /** `ease` pulls the camera there over a second or two instead of cutting. */
   frame(view: View, ease?: boolean): void;
   setTier(tier: Tier): void;
@@ -86,6 +90,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let goal: Pose | undefined;
   let held: Pose | undefined;
   let last: number | undefined;
+  let fly: (() => Pose) | null = null;
   const look = () => {
     if (!held) return;
     camera.position.copy(held.position);
@@ -124,7 +129,13 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     const gap = (now - (last ?? now)) / 1000;
     last = now;
     for (const cb of callbacks) cb(gap);
-    if (goal && held) {
+    if (fly) {
+      const at = fly();
+      held ??= { position: new THREE.Vector3(), aim: new THREE.Vector3() };
+      held.position.copy(at.position);
+      held.aim.copy(at.aim);
+      look();
+    } else if (goal && held) {
       glide(held.position, goal.position, dt);
       glide(held.aim, goal.aim, dt);
       look();
@@ -143,6 +154,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     onDraw: (cb) => {
       drawing.push(cb);
       return () => void (drawing.includes(cb) && drawing.splice(drawing.indexOf(cb), 1));
+    },
+    pose: () => ({ position: held?.position.clone() ?? camera.position.clone(), aim: held?.aim.clone() ?? new THREE.Vector3() }),
+    pilot(next) {
+      fly = next;
     },
     frame(next, ease = false) {
       view = next;

@@ -96,8 +96,8 @@ export function createHost(deps: HostDeps) {
         robots: state.robots.map(({ known: _known, sensing: _sensing, ...rest }) => rest),
         ranking: state.ranking,
         maps,
-        // Every candidate of every decision: nothing on screen reads it.
-        events: events.filter((e) => e.type !== 'decide' && e.type !== 'sense'),
+        // Decisions carry every candidate and its score, for the explorer view.
+        events: events.filter((e) => e.type !== 'sense'),
         rate: s.pace.rate,
         timings: s.timings,
       },

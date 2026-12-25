@@ -420,6 +420,8 @@ export function createTags(host: HTMLElement, robots: readonly RobotView[]) {
       const taken: { x: number; y: number; w: number }[] = [];
       robots.forEach((r, i) => {
         const { tag, alarm } = tags[i]!;
+        tag.hidden = !r.object.visible;
+        if (tag.hidden) return;
         const word = r.state === 'stuck' ? ' STUCK' : r.state === 'trapped' ? ' TRAPPED' : '';
         if (alarm.textContent !== word) alarm.textContent = word;
         head.copy(r.object.position).setY(r.height + 0.45).project(camera);

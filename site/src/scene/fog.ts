@@ -23,8 +23,11 @@ export interface Fog {
   setKnown(robot: Slot, known: Uint8Array, lit?: Uint8Array): void;
   /** A cell seen to change by hand. Ignored where nothing is known yet. */
   observe(c: number, r: number, wall: boolean): void;
-  /** Whose knowledge is shown. */
-  setView(mask: [number, number, number, number]): void;
+  /**
+   * Whose knowledge is shown. Without `byHand`, only what they themselves report:
+   * a change by hand they have not seen is left out.
+   */
+  setView(mask: [number, number, number, number], byHand?: boolean): void;
   /** Lifts the mist, for the end of a race. */
   burnAway(): void;
   /** What the chosen explorers know between them. */
@@ -102,6 +105,8 @@ export function createFog(): Fog {
   const hand = blankAccount();
   let now = 0;
   const mask = [1, 1, 1, 1];
+  let handed = true;
+  const none = blankAccount();
   const known = blankKnown();
   let version = 0;
 
@@ -134,7 +139,7 @@ export function createFog(): Fog {
   let burn: number | undefined;
 
   const join = () => {
-    const next = joinKnown(all, mask, hand);
+    const next = joinKnown(all, mask, handed ? hand : none);
     if (next.every((v, i) => v === known[i])) return;
     known.set(next);
     version++;
@@ -159,8 +164,9 @@ export function createFog(): Fog {
       hand.seen[i] = ++now;
       join();
     },
-    setView(next) {
+    setView(next, byHand = true) {
       mask.splice(0, 4, ...next);
+      handed = byHand;
       join();
     },
     burnAway() {

@@ -44,6 +44,8 @@ export interface Effects {
   walked(slot: number, spot: Spot): void;
   /** 0 takes an explorer's trail away; up to 1 it burns brighter. */
   stuckTrail(slot: number, heat: number): void;
+  /** Shows one explorer's trail alone, or everyone's. */
+  solo(slot: number | null): void;
   update(dt: number): void;
   setTier(tier: Tier): void;
   stats(): { falling: number; chunks: number; dust: number; flash: number; shake: number };
@@ -67,6 +69,7 @@ export function createEffects(stage: Stage, assets: Assets, walls: Walls, explor
   const around = (a: number) => (random() - 0.5) * a;
   let dusty = true;
   let shake = 0;
+  let only: number | null = null;
   let time = 0;
   let now = { dust: 0, flash: 0 };
   // Every shader is built as the race opens, not as the first wall is dropped:
@@ -197,6 +200,9 @@ export function createEffects(stage: Stage, assets: Assets, walls: Walls, explor
     },
     walked: (slot, spot) => trails[slot]!.walked(spot),
     stuckTrail: (slot, heat) => trails[slot]!.set(heat),
+    solo(slot) {
+      only = slot;
+    },
     update(dt) {
       time += dt;
       shake *= Math.exp(-9 * dt);
@@ -218,7 +224,10 @@ export function createEffects(stage: Stage, assets: Assets, walls: Walls, explor
       rubble.falling(falling);
       rubble.update(dt, walls.built);
       now = dust.update(dt);
-      for (const trail of trails) trail.update(dt);
+      trails.forEach((trail, i) => {
+        trail.update(dt);
+        if (only !== null && i !== only) trail.object.visible = false;
+      });
       if (frames < 3) warm();
     },
     setTier(tier) {

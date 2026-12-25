@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { COLS, ROWS } from '../engine/grid';
 import type { EditKind } from '../engine/world';
+import { DRAG_PX } from '../scene/camera';
 import type { Stage } from '../scene/stage';
 
 const HEIGHT = 0.6;
@@ -62,9 +63,17 @@ export function createPicker(
     cursor.position.set(over.c + 1 - COLS / 2, HEIGHT, over.r + 1 - ROWS / 2);
     paint();
   };
+  // A wall changes on a click, not on a drag: a drag turns the camera.
+  let press: { x: number; y: number } | null = null;
   const down = (event: PointerEvent) => {
+    press = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    move(event);
+  };
+  const up = (event: PointerEvent) => {
     const kind = tool();
-    if (!kind || event.button !== 0) return;
+    const from = press;
+    press = null;
+    if (!kind || !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > DRAG_PX) return;
     move(event);
     const at = block(event);
     if (!at) return;
@@ -75,6 +84,7 @@ export function createPicker(
   const leave = () => void (cursor.visible = false);
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointerleave', leave);
 
   return {
@@ -90,6 +100,7 @@ export function createPicker(
     dispose() {
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointerleave', leave);
       cursor.removeFromParent();
       cursor.geometry.dispose();

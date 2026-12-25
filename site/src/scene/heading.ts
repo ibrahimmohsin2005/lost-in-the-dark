@@ -81,8 +81,14 @@ export function createHeadings(ids: readonly RobotId[]) {
     return { id, pool, trail, uLength, target: null as Spot | null, side: (i - (ids.length - 1) / 2) * APART };
   });
 
+  let only: number | null = null;
+
   return {
     object,
+    /** Shows one explorer's heading alone, or everyone's. */
+    solo(slot: number | null) {
+      only = slot;
+    },
     /** In world units; null when it is going nowhere. */
     aim(slot: number, target: Spot | null) {
       marks[slot]!.target = target;
@@ -90,7 +96,7 @@ export function createHeadings(ids: readonly RobotId[]) {
     /** `from` is where each figure is drawn now. */
     update(from: readonly Spot[]) {
       marks.forEach((m, i) => {
-        const to = m.target;
+        const to = only === null || only === i ? m.target : null;
         m.pool.visible = m.trail.visible = !!to;
         if (!to) return;
         m.pool.position.set(to.x, LIFT, to.z);

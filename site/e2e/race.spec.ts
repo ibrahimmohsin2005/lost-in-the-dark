@@ -76,6 +76,7 @@ test('a race on the first map runs to its result, and can be run again', async (
   await running(page);
   await expect(ranking(page)).toBeHidden();
   await button(page, 'End race').click();
+  await page.keyboard.press('Escape'); // past the reveal
   await expect(ranking(page)).toContainText('Still exploring when the race ended');
   await page.getByRole('dialog').getByRole('button', { name: 'Edit maze' }).click();
   await page.waitForFunction(() => document.querySelector('.editor'));
@@ -343,7 +344,8 @@ for (const id of [81, 120]) {
     await button(page, '4x').click();
 
     let changes = 0;
-    for (let i = 0; i < 24 && !(await ranking(page).isVisible()); i++) {
+    // Until the race is over: its reveal then locks the tools.
+    for (let i = 0; i < 24 && !(await state(page)).done; i++) {
       const robots = (await state(page)).robots;
       const r = robots[i % robots.length];
       const kind = i % 4 === 3 ? 'Smash a wall' : 'Drop a wall';

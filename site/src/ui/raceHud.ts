@@ -19,11 +19,14 @@ export interface HudActions {
   pause(): void;
   end(): void;
   tool(kind: EditKind | null): void;
+  /** The race just run, shown again. */
+  replay(): void;
 }
 
 const own = <T extends HTMLElement>(element: T, id: RobotId) => (element.style.setProperty('--own', ROBOT_COLOURS[id]), element);
 
-export function createHud(name: string, actions: HudActions) {
+/** `recorded`: this is a replay, labelled so, with no tools. */
+export function createHud(name: string, actions: HudActions, recorded = false) {
   const time = el('b', { class: 'race-clock', 'data-testid': 'clock' }, clock(0));
   const bar = el(
     'header',
@@ -63,10 +66,12 @@ export function createHud(name: string, actions: HudActions) {
       pick(node.getAttribute('aria-pressed') === 'true' ? null : kind),
     );
     node.setAttribute('aria-pressed', 'false');
+    node.setAttribute('title', `Key: ${kind === 'drop' ? 'W' : 'S'}`);
     return [kind, node] as const;
   });
   const hint = el('p', { class: 'race-note', role: 'status', 'data-testid': 'note' }, '');
   const pick = (kind: EditKind | null) => {
+    if (kind && (recorded || tools[0]![1].disabled)) return;
     for (const [k, node] of tools) node.setAttribute('aria-pressed', String(k === kind));
     hint.textContent = kind ? `Now click a spot in the maze to ${kind} a wall.` : '';
     actions.tool(kind);
@@ -74,18 +79,22 @@ export function createHud(name: string, actions: HudActions) {
 
   const speeds = SPEEDS.map((x) => [x, button(`${x}x`, 'btn small', () => actions.speed(x))] as const);
   const pause = button('Pause', 'btn', actions.pause);
+  const end = button(recorded ? 'Back to results' : 'End race', 'btn', actions.end);
+  const badge = el('div', { class: 'replay-badge', 'data-testid': 'replay', role: 'status' }, 'Replay');
   const slow = el('p', { class: 'race-slow', hidden: '' });
   const side = el(
     'aside',
     { class: 'race-side' },
     el('ul', { class: 'runners' }, ...[...cards.values()].map((c) => c.card)),
-    el('div', { class: 'changes' }, el('h3', {}, 'Change the maze'), el('div', { class: 'pair' }, ...tools.map(([, n]) => n)), hint),
+    recorded
+      ? el('div', { class: 'changes' }, el('h3', {}, 'Replay'), el('p', { class: 'race-note' }, 'The race just run, as it happened. The walls cannot be changed.'))
+      : el('div', { class: 'changes' }, el('h3', {}, 'Change the maze'), el('div', { class: 'pair' }, ...tools.map(([, n]) => n)), hint),
     el(
       'div',
       { class: 'controls' },
       slow,
       el('div', { class: 'pair', role: 'group', 'aria-label': 'Speed' }, ...speeds.map(([, n]) => n)),
-      el('div', { class: 'pair' }, pause, button('End race', 'btn', actions.end)),
+      el('div', { class: 'pair' }, pause, end),
     ),
   );
 
@@ -103,7 +112,13 @@ export function createHud(name: string, actions: HudActions) {
   };
 
   return {
-    elements: [bar, side, banner, over],
+    elements: [bar, side, banner, over, ...(recorded ? [badge] : [])],
+    /** The race is done with: nothing here changes it any more. */
+    lock() {
+      pick(null);
+      say('');
+      for (const node of [...tools.map(([, n]) => n), ...speeds.map(([, n]) => n), pause, end]) node.disabled = true;
+    },
     say,
     note: (words: string) => void (hint.textContent = words),
     pick,
@@ -140,6 +155,8 @@ export function createHud(name: string, actions: HudActions) {
     },
     result(ranked: readonly Runner[], timings: Timings, edits: number) {
       say('');
+      // The recording is over: what stands now is the result of the race itself.
+      badge.remove();
       // The summary first: three numbers each, large. The rest is a click away.
       const title = el('h2', {}, verdict(ranked.map((r) => ({ name: ROBOT_NAMES[r.id], end: r.end, distance: r.distance }))));
       const summary = el(
@@ -181,6 +198,7 @@ export function createHud(name: string, actions: HudActions) {
           { class: 'card-actions' },
           more,
           button('Race again', 'btn big gold', actions.again),
+          button('Replay', 'btn big', actions.replay),
           button('Edit maze', 'btn big', actions.edit),
           button('Pick another', 'btn big', actions.maps),
         ),

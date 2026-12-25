@@ -80,10 +80,7 @@ export interface RaceState {
   t: number; // ms
   done: boolean;
   robots: RobotState[];
-  /**
-   * Explored first, by shortest distance; then everyone else by area explored; a
-   * failed model's explorer after all of those.
-   */
+  /** See `rank`. */
   ranking: RobotId[];
 }
 
@@ -134,6 +131,18 @@ function pixel(runner: Runner): Point {
 }
 
 const centre = ([x, y]: Point): Spot => ({ x: x + 0.5, y: y + 0.5 });
+
+/**
+ * Explored first, by shortest distance; then everyone else by area explored; a
+ * failed model's explorer after all of those.
+ */
+export function rank(robots: readonly Pick<RobotState, 'id' | 'end' | 'distance' | 'area'>[]): RobotId[] {
+  const explored = (r: { end: RaceEnd | null }) => r.end === 'explored';
+  const failed = (r: { end: RaceEnd | null }) => r.end === 'error';
+  return [...robots]
+    .sort((a, b) => Number(failed(a)) - Number(failed(b)) || Number(explored(b)) - Number(explored(a)) || (explored(a) ? a.distance - b.distance : b.area - a.area))
+    .map((r) => r.id);
+}
 
 export class Race {
   speed: number;
@@ -553,10 +562,6 @@ export class Race {
         known: explorer.belief.cells.slice(), sensing: explorer.belief.lit.slice(),
       };
     });
-    const explored = (r: RobotState) => r.end === 'explored';
-    const failed = (r: RobotState) => r.end === 'error';
-    const ranking = [...robots].sort((a, b) =>
-      Number(failed(a)) - Number(failed(b)) || Number(explored(b)) - Number(explored(a)) || (explored(a) ? a.distance - b.distance : b.area - a.area));
-    return { t: this.t, done: robots.every((r) => r.status === 'done'), robots, ranking: ranking.map((r) => r.id) };
+    return { t: this.t, done: robots.every((r) => r.status === 'done'), robots, ranking: rank(robots) };
   }
 }

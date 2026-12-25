@@ -2,6 +2,7 @@
 #app {
   --race-bar: clamp(60px, 8vh, 84px);
   --race-side: clamp(310px, 22vw, 430px);
+  --race-views: clamp(54px, 7vh, 72px);
 }
 #app[data-screen='race'][data-phase='racing'] > canvas,
 .race-view {
@@ -9,7 +10,7 @@
   top: var(--race-bar);
   left: 0;
   width: calc(100% - var(--race-side));
-  height: calc(100% - var(--race-bar));
+  height: calc(100% - var(--race-bar) - var(--race-views));
 }
 #app[data-screen='race'] > canvas {
   touch-action: none;
@@ -24,9 +25,13 @@
 .race-view .hud .tag {
   font: 700 19px var(--body);
 }
+.race-view .hud .tag[hidden] {
+  display: none;
+}
 
 .race-bar,
-.race-side {
+.race-side,
+.race-views {
   position: fixed;
   z-index: 2;
   box-sizing: border-box;
@@ -252,7 +257,7 @@
   align-items: baseline;
   margin-top: 10px;
   padding: 8px 16px;
-  font-size: clamp(20px, 1.5vw, 26px);
+  font-size: clamp(20px, 1.5vw, 29px);
   font-weight: 700;
   border-left: 14px solid var(--own);
   border-radius: 6px;
@@ -279,7 +284,7 @@
   font: 700 clamp(22px, 1.6vw, 32px) var(--head);
 }
 .race-card:has(.ranking) {
-  max-width: min(94vw, 1100px);
+  max-width: min(94vw, 1240px);
 }
 .ranking h3 {
   white-space: nowrap;
@@ -442,4 +447,216 @@
 }
 .loading-hall > .race-card[hidden] {
   display: none;
+}
+
+/* The views, under the dungeon. */
+.race-views {
+  bottom: 0;
+  left: 0;
+  right: var(--race-side);
+  height: var(--race-views);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-top: 4px solid #0d0805;
+}
+.race-views .group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.race-views .group > span {
+  font: 900 clamp(15px, 1.05vw, 20px) var(--head);
+  color: #ffdf94;
+  white-space: nowrap;
+}
+.race-views .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 12px;
+  font-size: clamp(14px, 1vw, 19px);
+  white-space: nowrap;
+}
+.race-views .btn.own {
+  border-bottom: 5px solid var(--own);
+}
+.race-views .btn[aria-pressed='true'] {
+  color: var(--ink);
+  text-shadow: none;
+  border-color: #fff1c4;
+  background: linear-gradient(#ffe39a, #d69a35);
+}
+.race-views .btn.own[aria-pressed='true'] {
+  border-bottom-color: var(--own);
+}
+.race-views kbd {
+  min-width: 1.3em;
+  padding: 0 3px;
+  font: 700 14px var(--body);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--ink);
+  text-shadow: none;
+  background: #f1dfb2;
+  border-radius: 4px;
+}
+@media (max-width: 1500px) {
+  .race-views .group > span {
+    display: none;
+  }
+  .race-views {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .race-views .btn {
+    gap: 5px;
+    padding: 4px 8px;
+  }
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.race-caption {
+  position: fixed;
+  z-index: 2;
+  left: calc((100% - var(--race-side)) / 2);
+  bottom: calc(var(--race-views) + 12px);
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - var(--race-side) - 60px);
+  margin: 0;
+  padding: 8px 20px;
+  text-align: center;
+  font: 700 clamp(17px, 1.25vw, 23px) var(--body);
+  color: var(--ink);
+  background: var(--parch);
+  border-radius: 5px 9px 6px 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+.race-tip {
+  position: fixed;
+  z-index: 3;
+  top: -52px;
+  left: -40px;
+  min-width: 80px;
+  padding: 4px 12px;
+  text-align: center;
+  white-space: nowrap;
+  font: 900 30px var(--head);
+  color: var(--ink);
+  background: var(--parch);
+  border: 3px solid #2a180a;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.race-caption[hidden],
+.race-tip[hidden] {
+  display: none;
+}
+
+/* A replay says so all the while. */
+.replay-badge {
+  position: fixed;
+  z-index: 5;
+  top: calc(var(--race-bar) + 14px);
+  left: 16px;
+  padding: 6px 22px;
+  font: 900 clamp(26px, 2.2vw, 42px) var(--head);
+  letter-spacing: 0.08em;
+  color: #fff2d0;
+  background: rgb(120 30 14 / 92%);
+  border: 3px solid #ffdf94;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+
+/* The reveal. */
+.reveal-legend {
+  position: fixed;
+  z-index: 3;
+  top: calc(var(--race-bar) + 10px);
+  left: calc((100% - var(--race-side)) / 2);
+  translate: -50% 0;
+  text-align: center;
+  white-space: nowrap;
+  font-family: var(--body);
+  pointer-events: none;
+  animation: fade-in 0.6s ease-out;
+}
+.reveal-legend h2 {
+  margin: 0 0 8px;
+  font: 900 clamp(30px, 2.8vw, 54px) var(--head);
+  color: #ffdf94;
+  text-shadow: 0 3px 0 #3a1f08, 0 0 24px #000;
+}
+.reveal-legend ul {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reveal-legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 6px 18px;
+  font: 900 clamp(18px, 1.45vw, 28px) var(--head);
+  color: var(--ink);
+  background: var(--parch);
+  border-left: 14px solid var(--own);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 70%);
+}
+.reveal-legend b {
+  min-width: 6.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.reveal-skip {
+  position: fixed;
+  z-index: 3;
+  right: calc(var(--race-side) + 16px);
+  bottom: calc(var(--race-views) + 14px);
+}
+.reveal-veil {
+  position: fixed;
+  z-index: 1;
+  top: var(--race-bar);
+  left: 0;
+  right: var(--race-side);
+  bottom: var(--race-views);
+  background: #05070d;
+  opacity: 0;
+  pointer-events: none;
+  animation: veil 0.7s ease-out;
+}
+.race-over:not([hidden]) {
+  animation: fade-in 0.5s ease-out;
+}
+.race-over:not([hidden]) .race-card {
+  animation: slide-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes veil {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes slide-in {
+  from { translate: 0 40vh; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .race-over:not([hidden]) .race-card {
+    animation: fade-in 0.3s ease-out;
+  }
 }

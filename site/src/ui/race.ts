@@ -5,7 +5,7 @@
 import type { Maze } from '../engine/grid';
 import type { Tier } from '../scene/quality';
 import { createLoading } from './loading';
-import { createRunning } from './running';
+import { createRunning, type Recording } from './running';
 import type { RaceContext, Screen } from './screen';
 import './race.css';
 
@@ -29,8 +29,13 @@ export const liveRace: Race = (maze, context) => {
     part.setTier(tier);
   };
   const run = () => {
-    show('racing', () => createRunning(maze, context, { again }));
+    show('racing', () => createRunning(maze, context, { again, replay }));
     engine.retry();
+  };
+  /** The race that has just been run, from its record. */
+  const replay = (recording: Recording) => {
+    part.dispose();
+    show('racing', () => createRunning(maze, context, { again, replay }, recording));
   };
   const load = () => {
     wait = 0;

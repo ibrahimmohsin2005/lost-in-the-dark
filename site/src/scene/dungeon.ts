@@ -60,6 +60,11 @@ export interface Dungeon {
   effects: Effects;
   /** Where each is heading, by the same slot. */
   headings: ReturnType<typeof createHeadings>;
+  /**
+   * Shows one explorer's world alone: its own map, its figure, flame, heading and
+   * trail. Null shows everyone's.
+   */
+  solo(slot: number | null): void;
   /** Advances everything by dt seconds. */
   update(dt: number): void;
   /** Finishes any building, fading and light at once, for a first picture or a still. */
@@ -158,14 +163,15 @@ export function createDungeon(options: DungeonOptions): Dungeon {
       const r = Math.floor(z + ROWS / 2);
       return isFloor(walls.built, c, r) && isFloor(fog.known, c, r);
     };
+    const shown = robots.filter((r) => r.object.visible);
     const drawn = spread(
-      robots.map((r) => r.spot),
+      shown.map((r) => r.spot),
       free,
-      robots.map((r) => r.offset),
+      shown.map((r) => r.offset),
       dt,
-      Number.isFinite(dt) ? robots.map((r) => r.object.position) : [],
+      Number.isFinite(dt) ? shown.map((r) => r.object.position) : [],
     );
-    robots.forEach((r, i) => {
+    shown.forEach((r, i) => {
       r.offset.x = drawn[i]!.x - r.spot.x;
       r.offset.z = drawn[i]!.z - r.spot.z;
       r.crowd(share(drawn[i]!, drawn.filter((_, j) => j !== i)));
@@ -175,7 +181,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
   /** Brings the fires and their light up to date. */
   const burn = (dt: number, budget: { torches: number; flames: number; torchTiles: number; flameTiles: number }) => {
     const all = [...walls.plan.torches, ...edgeTorches()];
-    const stands = robots.map((r) => r.object.position);
+    const stands = robots.filter((r) => r.object.visible).map((r) => r.object.position);
     // Wall torches burn lower where an explorer stands, so its own colour carries.
     const yielding = (x: number, z: number) => Math.min(1, ...stands.map((s) => 0.3 + 0.7 * Math.max(0, (Math.hypot(s.x - x, s.z - z) - 2) / 3.5)));
     const fires: Flame[] = [];
@@ -203,7 +209,7 @@ export function createDungeon(options: DungeonOptions): Dungeon {
     fires.push(...candleFlames(walls.plan));
     const own: Source[] = robots.map((r, i) => {
       const f = r.fire(time);
-      fires.push({ x: r.flame.x, y: r.flame.y, z: r.flame.z, size: f.size, colour: f.colour, core: f.core, seed: 1000 + i });
+      if (r.object.visible) fires.push({ x: r.flame.x, y: r.flame.y, z: r.flame.z, size: f.size, colour: f.colour, core: f.core, seed: 1000 + i });
       // On the light map's own grid: a share is kept while the light stays on one
       // spot of it, so it must not depend on just when it was worked out.
       const snap = (v: number) => Math.round(v * PER_UNIT) / PER_UNIT;
@@ -229,6 +235,16 @@ export function createDungeon(options: DungeonOptions): Dungeon {
           return lit ? Math.hypot(r.object.position.x - lit.x, r.object.position.z - lit.z) : Infinity;
         }),
       ),
+    solo(slot) {
+      const view = (k: number) => Number(slot === null || slot === k);
+      fog.setView([view(0), view(1), view(2), view(3)], slot === null);
+      robots.forEach((r, i) => {
+        r.object.visible = !!view(i);
+        r.setLit(view(i));
+      });
+      headings.solo(slot);
+      effects.solo(slot);
+    },
     resetTimes() {
       for (const key of Object.keys(longest)) delete longest[key];
     },
