@@ -25,4 +25,6 @@ export interface RaceContext {
   back(): void;
   /** To the gallery. */
   maps(): void;
+  /** To the test results. */
+  findings(): void;
 }

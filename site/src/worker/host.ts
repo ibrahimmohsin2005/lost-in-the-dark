@@ -150,6 +150,33 @@ export function createHost(deps: HostDeps) {
     deps.later(() => void loop(s), STEP);
   };
 
+  /** Numbers each request to time, so that leaving or racing calls it off. */
+  let timing = 0;
+  const pause = () => new Promise<void>((done) => deps.later(done, 0));
+  /** Real decisions, made by racing each explorer on its own, faster than anyone watches. */
+  const time = async (code: string, decisions: number, mine: number) => {
+    for (const id of Object.keys(policies) as RobotId[]) {
+      const times: number[] = [];
+      try {
+        while (times.length < decisions && mine === timing) {
+          const race = new Race(decode(code), { [id]: policies[id] }, { speed: 50 });
+          race.onDecision = (_, ms) => void times.push(ms);
+          const before = times.length;
+          while (times.length < decisions && mine === timing && !race.snapshot().done) {
+            await race.tick(100);
+            await pause();
+          }
+          if (times.length === before) break; // it cannot decide
+        }
+      } catch (error) {
+        console.error(error);
+      }
+      if (mine !== timing) return;
+      times.sort((a, b) => a - b);
+      deps.post({ type: 'timed', robot: id, ms: times.length ? times[times.length >> 1]! : null });
+    }
+  };
+
   return {
     receive(message: ToWorker) {
       if (message.type === 'load') {
@@ -158,6 +185,8 @@ export function createHost(deps: HostDeps) {
         return;
       }
       if (message.type === 'break') return void broken.add(message.robot);
+      if (message.type === 'time') return void time(message.code, message.decisions, ++timing);
+      if (message.type === 'start' || message.type === 'stop') timing++;
       if (message.type === 'start') {
         try {
           const racing = message.ids ? Object.fromEntries(message.ids.map((id) => [id, policies[id]])) : policies;

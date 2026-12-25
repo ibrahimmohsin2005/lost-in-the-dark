@@ -13,6 +13,8 @@ import { createEngine } from './engine';
 import { createGallery, type Choice } from './gallery';
 import { liveRace, type Race, type Screen } from './race';
 import { createStore, readLink } from './store';
+import { createFindings } from './findings';
+import { textures } from './textures';
 import '@fontsource/alegreya/latin-500.css';
 import '@fontsource/alegreya/latin-700.css';
 import '@fontsource/cinzel/latin-700.css';
@@ -32,8 +34,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
   if (!gallery) return failed();
 
   // Textures in the style sheet come from the site's own assets, at any sub-path.
-  for (const name of ['floor', 'rubble', 'dressed'])
-    document.documentElement.style.setProperty(`--${name}`, `url("${new URL(`./assets/textures/${name}_diff.webp`, document.baseURI).href}")`);
+  textures();
 
   // The networks start arriving now, so a race can start as soon as it is asked for.
   const engine = createEngine();
@@ -42,6 +43,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
   const loading = el('div', { class: 'loading', hidden: '' }, 'Lighting the torches…');
 
   let screen: (Screen & { draft?: MazeDraft }) | null = null;
+  let findings: ReturnType<typeof createFindings> | null = null;
   /** Counts screen changes, so one that finishes loading late is dropped. */
   let turn = 0;
 
@@ -49,13 +51,15 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
     turn++;
     screen?.dispose();
     screen = null;
+    findings?.dispose();
+    findings = null;
     loading.hidden = true;
     maps.hide();
     host.dataset.screen = '';
   };
-  const show = (name: 'gallery' | 'editor' | 'race') => {
+  const show = (name: 'gallery' | 'editor' | 'race' | 'findings') => {
     host.dataset.screen = name;
-    stage.pause(name === 'gallery');
+    stage.pause(name === 'gallery' || name === 'findings');
   };
   const forgetLink = () => location.hash && history.replaceState(null, '', location.pathname + location.search);
 
@@ -65,6 +69,15 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
     show('gallery');
     maps.show(problem);
   };
+
+  const toFindings = () => {
+    leave();
+    show('findings');
+    findings = createFindings({ engine: () => engine, back: () => toGallery() });
+    host.append(findings.element);
+  };
+  /** To the findings by their address, so that the browser's Back returns. */
+  const openFindings = () => void (location.hash = 'findings');
 
   /** Runs `open` once the dungeon has loaded, unless another screen came first. */
   const dungeonScreen = async (name: 'editor' | 'race', open: (assets: Awaited<typeof heavy>) => Screen) => {
@@ -107,7 +120,7 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
 
   const toRace = (draft: MazeDraft) =>
     void dungeonScreen('race', ([assets, cast]) =>
-      race(draft.toMaze(), { stage, assets, cast, host, engine, name: badge(draft, gallery), back: () => toEditor(draft), maps: () => toGallery() }),
+      race(draft.toMaze(), { stage, assets, cast, host, engine, name: badge(draft, gallery), back: () => toEditor(draft), maps: () => toGallery(), findings: openFindings }),
     );
 
   const draftOf = (choice: Choice) =>
@@ -119,10 +132,12 @@ export async function createApp(options: { stage: Stage; host: HTMLElement; race
     edit: (choice) => toEditor(draftOf(choice)),
     race: (choice) => toRace(draftOf(choice)),
     draw: () => toEditor(MazeDraft.blank()),
+    findings: openFindings,
   });
   host.append(maps.element, loading);
 
   const follow = () => {
+    if (location.hash === '#findings') return toFindings();
     const link = readLink(location.hash);
     if (link.kind === 'broken') return toGallery('This maze link is broken');
     if (link.kind === 'none') return toGallery();

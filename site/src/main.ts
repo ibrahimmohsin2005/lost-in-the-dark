@@ -41,12 +41,12 @@ if (stage) {
 }
 
 function watchContext() {
-  const lost = createNotice('The 3D view stopped. Waiting for it to come back…');
+  let lost: HTMLElement | undefined;
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault(); // without this the context never returns
-    app.append(lost);
+    app.append((lost ??= createNotice('The 3D view stopped. Waiting for it to come back…')));
   });
-  canvas.addEventListener('webglcontextrestored', () => lost.remove());
+  canvas.addEventListener('webglcontextrestored', () => lost?.remove());
 }
 
 async function start(stage: Stage) {

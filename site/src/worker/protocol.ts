@@ -24,6 +24,8 @@ export type ToWorker =
   /** No more edits: whoever is waiting for one ends. */
   | { type: 'finish' }
   | { type: 'stop' }
+  /** Time each loaded network making `decisions` or so on the maze `code`, one explorer after another. */
+  | { type: 'time'; code: string; decisions: number }
   /** For the browser tests: this model throws from now on. */
   | { type: 'break'; robot: RobotId };
 
@@ -55,6 +57,8 @@ export type FromWorker =
   | { type: 'ready'; robot: RobotId }
   | { type: 'failed'; robot: RobotId; message: string }
   | ({ type: 'frame'; timings: Timings } & Frame)
+  /** The middle time of one whole decision, in ms; null where none could be made. */
+  | { type: 'timed'; robot: RobotId; ms: number | null }
   | { type: 'editResult'; race: number; id: number; kind: EditKind; result: EditResult }
   | { type: 'error'; race: number; message: string }
   /** Said every second of a running race, so that a wait on a model is not silence. */

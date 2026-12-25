@@ -439,3 +439,26 @@ describe('the statistics of a race', () => {
     expect(row('Decisions made').best).toEqual([false, false]);
   });
 });
+
+describe('timing the decisions', () => {
+  const time: ToWorker = { type: 'time', code: data[80]!.code, decisions: 8 };
+
+  it('times each loaded network over real decisions, and reports the middle one', async () => {
+    const w = worker();
+    await w.send(load);
+    await w.send(time);
+    await w.pass(3000);
+    const timed = w.sent.filter((m) => m.type === 'timed');
+    expect(timed.map((m) => m.robot).sort()).toEqual(['ariadne', 'large']);
+    for (const m of timed) expect(m.ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('says nothing more once called off', async () => {
+    const w = worker();
+    await w.send(load);
+    await w.send(time);
+    await w.send({ type: 'stop' });
+    await w.pass(1000);
+    expect(w.sent.some((m) => m.type === 'timed')).toBe(false);
+  });
+});

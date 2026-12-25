@@ -174,6 +174,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
 
   const hud = createHud(context.name, {
     maps: context.maps,
+    findings: context.findings,
     again,
     edit: context.back,
     replay: () => replay(kept!),

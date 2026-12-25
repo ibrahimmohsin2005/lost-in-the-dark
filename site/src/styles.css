@@ -65,16 +65,18 @@ body {
 .notice {
   position: fixed;
   inset: 0;
+  z-index: 10;
   overflow: auto;
   box-sizing: border-box;
-  padding: 8vh max(24px, 50% - 320px);
+  padding: 24px 0;
   background: #05070d;
   font-size: 18px;
   line-height: 1.6;
 }
 
-.notice a {
-  color: #35d6ff;
+.notice > h1 {
+  margin: 0 24px 8px;
+  text-align: center;
 }
 
 .hud .tag {

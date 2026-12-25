@@ -21,6 +21,7 @@ export interface HudActions {
   tool(kind: EditKind | null): void;
   /** The race just run, shown again. */
   replay(): void;
+  findings(): void;
 }
 
 const own = <T extends HTMLElement>(element: T, id: RobotId) => (element.style.setProperty('--own', ROBOT_COLOURS[id]), element);
@@ -203,6 +204,7 @@ export function createHud(name: string, actions: HudActions, recorded = false) {
           button('Replay', 'btn big', actions.replay),
           button('Edit maze', 'btn big', actions.edit),
           button('Pick another', 'btn big', actions.maps),
+          button('Test results', 'btn big', actions.findings),
         ),
       );
     },

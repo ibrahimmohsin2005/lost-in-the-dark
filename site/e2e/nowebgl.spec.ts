@@ -13,3 +13,11 @@ test('without WebGL the page says so and keeps the findings readable', async ({ 
     await expect(findings.getByRole('link', { name: paper })).toBeVisible();
   expect(crashes).toEqual([]);
 });
+
+test('without WebGL the whole findings page is there, and the timing still works', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('headline')).toBeVisible();
+  await expect(page.getByTestId('table')).toBeVisible();
+  await page.getByRole('button', { name: 'Measure on this PC' }).click();
+  await expect(page.getByTestId('here-large')).toHaveText(/ms$/, { timeout: 80_000 });
+});

@@ -336,7 +336,8 @@
   --tools: clamp(190px, 13vw, 250px);
   --side: clamp(280px, 19vw, 370px);
 }
-#app[data-screen='gallery'] > canvas {
+#app[data-screen='gallery'] > canvas,
+#app[data-screen='findings'] > canvas {
   visibility: hidden;
 }
 #app[data-screen='editor'] > canvas {

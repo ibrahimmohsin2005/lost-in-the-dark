@@ -1,0 +1,348 @@
+/* The findings: parchment sheets on the dungeon's floor, as the gallery's maps are. */
+.findings {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow-y: auto;
+  font: 500 clamp(18px, 1.15vw, 22px) / 1.45 var(--body);
+  background: linear-gradient(rgb(10 5 2 / 55%), rgb(6 3 1 / 72%)) fixed, var(--floor, none) 0 0 / 620px fixed, #1b120c;
+}
+/* Inside the no-3D notice it is part of that page. */
+.notice .findings {
+  position: static;
+  overflow: visible;
+  background: none;
+}
+.find-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 20px;
+  background: rgb(18 11 6 / 94%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 45%);
+  font: 900 26px var(--head);
+  color: #ffdf94;
+}
+.find-body {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 0 24px 48px;
+}
+.find-head {
+  padding: 22px 0 6px;
+  color: #f3e6c8;
+  text-align: center;
+  text-shadow: 0 2px 4px #000;
+}
+.find-head h1 {
+  margin: 0 auto 10px;
+  max-width: 32em;
+  font: 900 clamp(27px, 2.15vw, 42px) / 1.2 var(--head);
+  color: #ffdf94;
+  text-wrap: balance;
+}
+.find-head .more {
+  margin: 0 0 10px;
+  font-size: clamp(22px, 1.6vw, 30px);
+  font-weight: 700;
+}
+.find-head p {
+  margin: 6px auto;
+  max-width: 68em;
+}
+.find-wait,
+p.reason {
+  color: #f3e6c8;
+  text-shadow: 0 2px 4px #000;
+}
+p.reason {
+  margin: -6px 8px 22px;
+  font-weight: 700;
+}
+.card-sheet {
+  margin: 22px 0;
+  padding: 18px 24px 22px;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 40%, #f6e8c2, #e3ca92 75%, #cdb074);
+  border-radius: 6px 10px 7px 11px;
+  box-shadow:
+    0 14px 26px rgb(0 0 0 / 60%),
+    inset 0 0 26px rgb(120 74 24 / 40%);
+}
+.card-sheet h2 {
+  margin: 0 0 8px;
+  font: 900 clamp(26px, 2vw, 36px) var(--head);
+}
+.card-sheet p {
+  margin: 6px 0 10px;
+  max-width: 68em;
+}
+.card-sheet .small,
+.card-sheet small {
+  font-size: 0.85em;
+}
+.card-sheet a {
+  color: #0d3f73;
+  font-weight: 700;
+}
+.question {
+  border: 4px solid #7a3412;
+}
+
+/* ---- charts ---- */
+.plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr));
+  gap: 18px 34px;
+  margin-top: 12px;
+}
+.panel-plot {
+  margin: 0;
+}
+.panel-plot figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  font: 900 1.15em var(--head);
+  border-bottom: 2px solid rgb(60 36 14 / 45%);
+}
+.panel-plot figcaption small {
+  font: 500 0.8em var(--body);
+}
+.panel-plot ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plot-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 15.5em 1fr 4.2em;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+}
+.plot-row .who {
+  padding-left: 8px;
+  border-left: 10px solid var(--own);
+  font-weight: 700;
+  line-height: 1.15;
+}
+.plot-row.variant .who {
+  border-left-style: dashed;
+  font-weight: 500;
+}
+.plot-row .val {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  position: relative;
+  height: 22px;
+}
+.track::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid rgb(60 36 14 / 28%);
+}
+.track.bars::before {
+  content: none;
+}
+.track i {
+  position: absolute;
+  display: block;
+}
+.track .span {
+  top: 7px;
+  height: 8px;
+  box-sizing: border-box;
+  background: var(--own);
+  border: 1.5px solid #2a180a;
+  border-radius: 4px;
+}
+.track .mark {
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--own);
+  border: 3px solid #2a180a;
+}
+.variant .track .mark {
+  border-radius: 3px;
+  background: #f6e8c2;
+  border: 5px solid var(--own);
+  outline: 2px solid #2a180a;
+}
+.track .bar {
+  top: 2px;
+  height: 18px;
+  box-sizing: border-box;
+  background: var(--own);
+  border: 2px solid #2a180a;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+.variant .track .bar {
+  background: repeating-linear-gradient(45deg, var(--own) 0 5px, #f6e8c2 5px 9px);
+}
+.axis .track {
+  height: 30px;
+  border-top: 2px solid #2a180a;
+}
+.axis .track::before {
+  content: none;
+}
+.axis .track b {
+  position: absolute;
+  top: 3px;
+  translate: -50% 0;
+  font-size: 0.8em;
+  font-weight: 500;
+}
+.axis .track .break {
+  top: -13px;
+  left: -10px;
+  font-style: normal;
+}
+.axis .track .break::after {
+  content: '⫽';
+  font-size: 20px;
+  font-weight: 900;
+}
+.plot-row[data-tip]:hover::after,
+.plot-row[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: 15em;
+  max-width: 24em;
+  padding: 6px 12px;
+  font-size: 0.9em;
+  color: #f6ead0;
+  background: #24140a;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.plot-row:hover {
+  background: rgb(255 250 232 / 55%);
+}
+
+/* ---- tables ---- */
+.scroll-x {
+  overflow-x: auto;
+}
+.findings table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.findings th,
+.findings td {
+  padding: 6px 10px;
+  text-align: right;
+  vertical-align: top;
+  border-bottom: 1px solid rgb(60 36 14 / 28%);
+}
+.findings thead th {
+  vertical-align: bottom;
+  font: 700 0.85em var(--head);
+  border-bottom: 3px solid #2a180a;
+}
+.findings thead th:nth-child(-n + 2),
+.findings tbody th {
+  text-align: left;
+}
+.findings tbody {
+  border-bottom: 3px solid rgb(60 36 14 / 55%);
+}
+.findings th.name {
+  border-left: 10px solid var(--own);
+}
+.findings tr.variant th.name {
+  border-left-style: dashed;
+  font-weight: 500;
+}
+.findings th.condition {
+  width: 11em;
+  font-family: var(--head);
+}
+.findings th.condition small {
+  display: block;
+  margin-top: 6px;
+  font: 500 0.8em var(--body);
+}
+.findings td small {
+  display: block;
+  white-space: nowrap;
+}
+.rules,
+.measure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 8px 0;
+}
+.rules .btn[aria-pressed='true'] {
+  color: var(--ink);
+  text-shadow: none;
+  background: linear-gradient(#ffe39a, #d69a35);
+}
+.timing-status {
+  font-weight: 700;
+}
+.findings td.here {
+  font-weight: 700;
+}
+
+/* ---- papers ---- */
+.card-sheet article {
+  margin-top: 16px;
+  padding-left: 16px;
+  border-left: 12px solid var(--own, #7a3412);
+}
+.card-sheet article h3 {
+  margin: 0;
+  font: 900 1.2em var(--head);
+}
+.card-sheet h4 {
+  margin: 10px 0 4px;
+  font-size: 1em;
+}
+.claim {
+  margin-bottom: 10px;
+}
+.claim p {
+  margin: 2px 0;
+}
+.where {
+  font-style: italic;
+}
+.measured {
+  text-align: right;
+  font-size: 0.8em;
+  color: #cbbd9a;
+}
+
+/* The result card has six buttons: kept on one line on a smaller screen. */
+@media (max-width: 1500px) {
+  .race-card:has(.ranking) .card-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .race-card:has(.ranking) .card-actions .btn.big {
+    padding-inline: 12px;
+    font-size: 19px;
+    white-space: nowrap;
+  }
+}

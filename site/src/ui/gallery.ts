@@ -18,6 +18,8 @@ export interface GalleryOptions {
   race(choice: Choice): void;
   edit(choice: Choice): void;
   draw(): void;
+  /** To what the test on many mazes found. */
+  findings(): void;
 }
 
 type Filter = 'All' | Level | 'My mazes';
@@ -53,7 +55,7 @@ export function createGallery(options: GalleryOptions) {
       'header',
       {},
       el('div', { class: 'title' }, el('h1', {}, 'Lost in the Dark'), el('p', {}, `Choose a maze. ${HOW_MANY} explorers race to map all of it in the dark.`)),
-      el('div', { class: 'headline-actions' }, button('Draw your own', 'btn big', options.draw), button('Surprise me', 'btn big gold', surprise)),
+      el('div', { class: 'headline-actions' }, button('Test results', 'btn big', options.findings), button('Draw your own', 'btn big', options.draw), button('Surprise me', 'btn big gold', surprise)),
     ),
     notice,
     el('nav', { class: 'filters', 'aria-label': 'Which mazes' }, ...tabs, el('span', { class: 'legend' }, key, 'Explorers start here')),
