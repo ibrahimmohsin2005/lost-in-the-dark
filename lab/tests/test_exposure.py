@@ -1,9 +1,11 @@
 """The exposure-matched check: every explorer given no later changes than ARiADNE met."""
+import pytest
+
 from darklab import robots
 from eval.edits import maze_names
 from eval.exposure import matched_edits
 from eval.run import ROWS, minimum
-from eval.summarise import summarise
+from eval.summarise import races_digest, summarise
 
 CONDITIONS = ("unchanged", "drop", "smash", "both")
 CHANGED = CONDITIONS[1:]
@@ -68,3 +70,39 @@ def test_the_side_row_does_not_narrow_the_published_common_mazes():
     assert got["robots"]["large4"]["name"] == "Large-Scale, minimum 4"
     pair = next(p for p in got["pairs"]["mapped"]["drop"] if (p["a"], p["b"]) == ("large", "large4"))
     assert pair["distance"]["n"] == 30 and pair["distance"]["diff"] == 10
+
+
+def test_strict_smash_differences_with_an_unmatched_row_are_not_checked():
+    got = summarise({"ariadne": row(mazes(38)), "large": row(mazes(25), matched=mazes(38)),
+                     "hdplanner": row(mazes(20))})
+    pair = {c: {(p["a"], p["b"]): p["explored"] for p in got["pairs"]["strict"][c]} for c in CONDITIONS}
+    for c in ("smash", "both"):
+        unchecked = pair[c]["ariadne", "hdplanner"]
+        assert not unchecked["checked"] and not unchecked["supported"] and not unchecked["clear"]
+    drop = pair["drop"]["ariadne", "hdplanner"]
+    assert not drop["checked"] and drop["clear"]  # said to be unchecked, but not withdrawn
+    assert pair["smash"]["ariadne", "large"]["checked"] and pair["unchanged"]["ariadne", "hdplanner"]["checked"]
+    assert list(got["exposureMatched"]["strict"]["smash"]) == ["ariadne", "large"]
+    assert not any(p["explored"]["clear"] for p in got["pairs"]["mapped"]["smash"] if not p["explored"]["checked"]
+                   and p["explored"]["diff"] == 0)
+
+
+def verification(published, **change):
+    return {"engine_sha256": "new", "rows": {"ariadne": {
+        "raced_engine_sha256": "g", "races_sha256": races_digest(published), "compared": 240, "differing": 0,
+        **change}}}
+
+
+def test_a_row_raced_on_older_code_needs_a_passing_recorded_check():
+    old = row(mazes(40))
+    new = row(mazes(40), matched=mazes(40))
+    new["meta"]["engine_sha256"] = "new"
+    rows = {"ariadne": old, "large": new}
+    with pytest.raises(ValueError, match="engine_sha256"):
+        summarise(rows)
+    got = summarise(rows, verified=verification(old))
+    assert got["meta"]["verification"]["rows"]["ariadne"]["compared"] == 240
+    assert got["robots"]["ariadne"]["commit"] == "c"  # the commit it was really raced at
+    for bad in ({"differing": 1}, {"races_sha256": "other"}, {"raced_engine_sha256": "other"}):
+        with pytest.raises(ValueError, match="engine_sha256"):
+            summarise(rows, verified=verification(old, **bad))

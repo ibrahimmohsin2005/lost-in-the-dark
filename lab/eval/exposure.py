@@ -19,7 +19,7 @@ from darklab import robots
 from eval.edits import CONDITIONS, EDITS, maze_names
 from eval.race import RULES
 from eval.run import ROWS, commit, engine_meta, minimum, now, race_jobs, save
-from eval.summarise import RESULTS, print_tables, races_digest, write
+from eval.summarise import RESULTS, VERIFIED, engine_of, print_tables, races_digest, write
 
 CHANGED = CONDITIONS[1:]  # unchanged has nothing to match
 OUT = RESULTS / "exposure"
@@ -31,13 +31,15 @@ def matched_edits(edits: list[dict], ariadne: dict) -> list[dict]:
 
 
 def check(row: str, model: Path, pool) -> None:
-    published = json.loads((RESULTS / f"{row}.json").read_text())["meta"]
+    verified = json.loads(VERIFIED.read_text()) if VERIFIED.exists() else None
+    raced = json.loads((RESULTS / f"{row}.json").read_text())
+    published = {**raced["meta"], "engine_sha256": engine_of(row, raced, verified)}
     ariadne = json.loads((RESULTS / "ariadne.json").read_text())
     meta = engine_meta(model)
     for key, value in meta.items():
         if published[key] != value:
             raise SystemExit(f"{row}: its published races were raced on another {key}")
-    if ariadne["meta"]["engine_sha256"] != meta["engine_sha256"]:
+    if engine_of("ariadne", ariadne, verified) != meta["engine_sha256"]:
         raise SystemExit("ARiADNE was raced on another engine: run it again first")
     plans = json.loads(EDITS.read_text())["mazes"]
     last = {rule: {c: {r["maze"]: r for r in ariadne["rules"][rule][c]} for c in CHANGED} for rule in RULES}
