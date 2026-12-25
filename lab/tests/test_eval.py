@@ -89,3 +89,15 @@ def test_a_stopped_race_records_what_it_left(maps):
     maze = from_png(maps / "test" / maze_names()[0])
     got = one_race("large", maze, [])
     assert got["unseen_px"] <= 250 and got["best_frontiers"] is None
+
+
+def test_the_rubble_of_smashed_walls_is_told_apart_from_ground_beyond_it():
+    cells = np.zeros((ROWS, COLS), dtype=bool)
+    cells[1:-1, 1:-1] = True
+    cells[1:-1, 20] = False
+    world = LiveWorld(Maze(cells, (2, 2)))
+    assert not world.rubble.any()
+    world.edit("smash", 20, 5)
+    assert world.rubble.sum() == 16 * 32  # one column of the block was wall
+    world.edit("drop", 20, 5)
+    assert not world.rubble.any()  # built over again

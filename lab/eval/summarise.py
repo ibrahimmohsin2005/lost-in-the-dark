@@ -101,6 +101,7 @@ def summarise(rows: dict[str, dict], claims: list | None = None) -> dict:
             detail[c] = {kind: {
                 "n": why[c][kind],
                 "medianUnseenPx": statistics.median(r["unseen_px"] for r in got if r["why"] == kind),
+                "onlyRubbleUnseen": sum(r["why"] == kind and r["unseen_beyond_rubble_px"] <= 250 for r in got),
                 "withFrontierInView": sum(r["why"] == kind and r["best_frontiers"] > 0 for r in got),
             } for kind in why[c]}
         robots[robot] = {

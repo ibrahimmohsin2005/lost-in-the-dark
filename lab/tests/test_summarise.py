@@ -9,7 +9,8 @@ CONDITIONS = ("unchanged", "drop", "smash", "both")
 def race(maze, end="explored", distance=100.0, **extra):
     return {"maze": maze, "end": end, "distance": distance, "steps": 10, "refused": 0, "stuck_at": None,
             "area": 1000, "coverage": 1.0, "plain_would_win": False, "edits_due": 0, "edits_changed": 0,
-            "edits_skipped": 0, "why": None, "unseen_px": 0, "best_frontiers": None, **extra}
+            "edits_skipped": 0, "why": None, "unseen_px": 0, "unseen_beyond_rubble_px": 0,
+            "best_frontiers": None, **extra}
 
 
 def row(races, **meta):
@@ -88,7 +89,8 @@ def test_ours_joins_as_one_more_row():
 def test_stopped_races_are_described():
     stopped = [race("a", "stopped", why="open_route", unseen_px=300, best_frontiers=2),
                race("b", "stopped", why="open_route", unseen_px=500, best_frontiers=0),
-               race("c", "stopped", why="behind_gone_wall", unseen_px=9000, best_frontiers=0)]
+               race("c", "stopped", why="behind_gone_wall", unseen_px=9000, unseen_beyond_rubble_px=8000,
+                    best_frontiers=0)]
     detail = summarise({"large": row(stopped)})["robots"]["large"]["stoppedDetail"]["smash"]
-    assert detail["open_route"] == {"n": 2, "medianUnseenPx": 400, "withFrontierInView": 1}
-    assert detail["behind_gone_wall"] == {"n": 1, "medianUnseenPx": 9000, "withFrontierInView": 0}
+    assert detail["open_route"] == {"n": 2, "medianUnseenPx": 400, "onlyRubbleUnseen": 2, "withFrontierInView": 1}
+    assert detail["behind_gone_wall"] == {"n": 1, "medianUnseenPx": 9000, "onlyRubbleUnseen": 0, "withFrontierInView": 0}

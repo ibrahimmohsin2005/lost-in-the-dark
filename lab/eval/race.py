@@ -27,9 +27,14 @@ class LiveWorld(World):
         self.edits_changed = self.edits_tried = 0
         self.plain_would_win = False
         self.belief: Belief | None = None
+        # Ground that was wall when the race began or was built, and was smashed.
+        self.rubble = np.zeros(self.pixels.shape, dtype=bool)
 
     def edit(self, kind: str, c: int, r: int) -> bool:
+        before = self.pixels.copy()
         changed = super().edit(kind, c, r)
+        self.rubble |= (before == WALL_PX) & (self.pixels == FREE_PX)
+        self.rubble &= self.pixels == FREE_PX
         self.edits_tried += 1
         self.edits_changed += changed
         return changed
@@ -125,6 +130,8 @@ def one_race(robot_id: str, maze: Maze, edits: list[dict], sensor_px: int = 80,
         "edits_due": due, "edits_changed": world.edits_changed, "edits_skipped": due - world.edits_tried,
         "why": why_stopped(world, belief, trace.path[-1]) if stopped else None,
         "unseen_px": int(np.count_nonzero(main & (belief.grid != FREE_PX))),
+        # The unseen ground that was never rubble: what lies beyond the walls that went.
+        "unseen_beyond_rubble_px": int(np.count_nonzero(main & (belief.grid != FREE_PX) & ~world.rubble)),
         "best_frontiers": (best_frontier_count(robot_id, belief, trace.path[-1], trace.path, sensor_px)
                            if stopped else None),
     }
