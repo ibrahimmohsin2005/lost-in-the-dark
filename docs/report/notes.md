@@ -4,7 +4,7 @@ Material kept for the report, slides and video. Take final numbers from `site/pu
 
 ## 1. Results: 300 test mazes
 
-**Status: snapshot of 2026-12-25 14:29, code at f5a91a8 on branch `train`. REVIEWED 2026-12-25: every count, interval, distance and difference was recomputed independently and matches, and 20 of 20 re-raced samples were identical. `ours` is not in it; adding it changes n and the mean distances a little.**
+**Status: snapshot of 2026-12-25 14:29, code at af77d0d on branch `train`. REVIEWED 2026-12-25: every count, interval, distance and difference was recomputed independently and matches, and 20 of 20 re-raced samples were identical. `ours` is not in it; adding it changes n and the mean distances a little.**
 
 Each cell: share of the 300 mazes finished (95% Wilson interval); mean distance in pixels on the n mazes that every explorer finished in that row. "both" = drops and smashes mixed. Same mazes, start, rules and PLANNED changes for every explorer. Changes are timed by decision number and stop when a race ends, so explorers do not meet the same number of them (see below). Explorers were not told about changes; the live site does announce a smashed wall if it was already discovered.
 

@@ -1,4 +1,4 @@
-{"meta": {"model_sha256": "7ec525b08f376862f040548c21f59ceaa5d2de2f951a6e11579cf681d7addf7a", "edits_sha256": "3e2371570d58a6506d05a86b4347f1cc3ad7f18e3b96e1a58999efaf3220cbef", "mazes_sha256": "4a22c5859eccedad59018f7b7852bce6f299f1fcd287c5ef98ec16a52aeb82a4", "engine_sha256": "25448f7385d5b29fdd6fd89787518fdfd7613ff3c5c9c03d209d2ff9ae23ae0f", "commit": "3b07268", "date": "2026-12-25T16:00:12+05:00", "min_utility": 5, "ariadne_sha256": "c37bac7eee4acbdfd84bf71f4b0f5281534dfc42033e5e512d8ee21c5c05e0e3"},
+{"meta": {"model_sha256": "7ec525b08f376862f040548c21f59ceaa5d2de2f951a6e11579cf681d7addf7a", "edits_sha256": "3e2371570d58a6506d05a86b4347f1cc3ad7f18e3b96e1a58999efaf3220cbef", "mazes_sha256": "4a22c5859eccedad59018f7b7852bce6f299f1fcd287c5ef98ec16a52aeb82a4", "engine_sha256": "25448f7385d5b29fdd6fd89787518fdfd7613ff3c5c9c03d209d2ff9ae23ae0f", "commit": "fcb42d0", "date": "2026-12-25T16:00:12+05:00", "min_utility": 5, "ariadne_sha256": "c37bac7eee4acbdfd84bf71f4b0f5281534dfc42033e5e512d8ee21c5c05e0e3"},
  "rules": {
  "mapped": {
   "drop": [

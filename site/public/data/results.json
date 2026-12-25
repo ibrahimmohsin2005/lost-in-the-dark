@@ -2,7 +2,7 @@
  "meta": {
   "mazes": 300,
   "date": "2026-12-25T14:29:32+05:00",
-  "commit": "f5a91a8",
+  "commit": "af77d0d",
   "machine": "Darwin arm64, 10 cores, Python onnxruntime, 1 thread",
   "conditions": [
    "unchanged",
@@ -24,7 +24,7 @@
      "mazes": 300,
      "compared": 2400,
      "differing": 0,
-     "commit": "3b07268",
+     "commit": "fcb42d0",
      "date": "2026-12-25T16:08:04+05:00",
      "raced_engine_sha256": "c5c529fcab4cb059cc2760eeeb2b91de5ae7945c4c96eb2c0bc2def332e7b842",
      "races_sha256": "c37bac7eee4acbdfd84bf71f4b0f5281534dfc42033e5e512d8ee21c5c05e0e3"
@@ -34,7 +34,7 @@
      "mazes": 300,
      "compared": 2400,
      "differing": 0,
-     "commit": "3b07268",
+     "commit": "fcb42d0",
      "date": "2026-12-25T16:08:07+05:00",
      "raced_engine_sha256": "c5c529fcab4cb059cc2760eeeb2b91de5ae7945c4c96eb2c0bc2def332e7b842",
      "races_sha256": "4faa5f2888a49e50b69f5cc0ec1991b5efce9da576ad49710d66804a65f7cdcf"
@@ -44,7 +44,7 @@
      "mazes": 30,
      "compared": 240,
      "differing": 0,
-     "commit": "bbd84ed",
+     "commit": "1c87a82",
      "date": "2026-12-25T16:08:54+05:00",
      "raced_engine_sha256": "c5c529fcab4cb059cc2760eeeb2b91de5ae7945c4c96eb2c0bc2def332e7b842",
      "races_sha256": "8ff2720f70d5e1f40423a77c923ab2f046e70ca8082772b166d21f7b909e03e6"
@@ -54,7 +54,7 @@
      "mazes": 30,
      "compared": 240,
      "differing": 0,
-     "commit": "bbd84ed",
+     "commit": "1c87a82",
      "date": "2026-12-25T16:09:29+05:00",
      "raced_engine_sha256": "c5c529fcab4cb059cc2760eeeb2b91de5ae7945c4c96eb2c0bc2def332e7b842",
      "races_sha256": "57c673271613522b04bdee4504e272c4a2c1a82baba43825d75bcf2fbb7f8015"
@@ -84,7 +84,7 @@
    "modelSha256": "2c61d2061a6879aaef83766ff29ca8bc8b2ff703fa0226cdfde46633e89cd263",
    "minUtility": 3,
    "date": "2026-12-25T14:06:56+05:00",
-   "commit": "f5a91a8",
+   "commit": "af77d0d",
    "mapped": {
     "conditions": {
      "unchanged": {
@@ -775,7 +775,7 @@
    "modelSha256": "7ec525b08f376862f040548c21f59ceaa5d2de2f951a6e11579cf681d7addf7a",
    "minUtility": 5,
    "date": "2026-12-25T14:17:19+05:00",
-   "commit": "f5a91a8",
+   "commit": "af77d0d",
    "mapped": {
     "conditions": {
      "unchanged": {
@@ -1493,7 +1493,7 @@
    "modelSha256": "5f279d64f71a9da30ce67c71a44c34d118f1bf4b9b07dbca07deaa357a9cef76",
    "minUtility": null,
    "date": "2026-12-25T14:23:50+05:00",
-   "commit": "f5a91a8",
+   "commit": "af77d0d",
    "mapped": {
     "conditions": {
      "unchanged": {
@@ -2182,7 +2182,7 @@
    "modelSha256": "5f279d64f71a9da30ce67c71a44c34d118f1bf4b9b07dbca07deaa357a9cef76",
    "minUtility": null,
    "date": "2026-12-25T14:29:32+05:00",
-   "commit": "f5a91a8",
+   "commit": "af77d0d",
    "mapped": {
     "conditions": {
      "unchanged": {
