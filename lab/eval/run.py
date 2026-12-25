@@ -124,12 +124,28 @@ def run(row: str, model: Path, workers: int, min_utility: int | None = None) -> 
         "seconds": round(time.time() - start),
     }
     RESULTS.mkdir(exist_ok=True)
+    save(row, meta, races)
+
+
+def save(row: str, meta: dict, races: dict) -> None:
+    """One race per line, so a rerun's differences can be read."""
     def listed(by_condition: dict) -> str:
         return ",\n".join(f"  {json.dumps(c)}: [\n" + ",\n".join("   " + json.dumps(r) for r in by_condition[c])
                           + "\n  ]" for c in CONDITIONS)
 
     body = ",\n".join(f" {json.dumps(rule)}: {{\n{listed(races[rule])}\n }}" for rule in RULES)
     (RESULTS / f"{row}.json").write_text(f'{{"meta": {json.dumps(meta)},\n "rules": {{\n{body}\n }}}}\n')
+
+
+def retime(row: str, model: Path) -> None:
+    """Measure the decision times again (on a quiet machine); no race changes."""
+    saved = json.loads((RESULTS / f"{row}.json").read_text())
+    if saved["meta"]["model_sha256"] != _sha(model):
+        raise SystemExit(f"{row}: {model} is not the model that was raced")
+    decision_ms, network_ms = decision_times(row, str(model))
+    saved["meta"].update(decision_ms=round(decision_ms, 2), network_ms=round(network_ms, 2),
+                         load_average=round(os.getloadavg()[0], 1))
+    save(row, saved["meta"], saved["rules"])
 
 
 def main() -> None:
@@ -139,6 +155,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, help="with a single explorer: the ONNX file to race")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--min-utility", type=int, help="ours only: its minimum frontier count, if not 5")
+    parser.add_argument("--retime", action="store_true", help="only measure the decision times again")
     args = parser.parse_args()
     rows = args.rows or list(PUBLISHED)
     if set(rows) - set(ROWS):
@@ -152,7 +169,10 @@ def main() -> None:
     if missing:
         parser.error(f"no model: {', '.join(missing)}")
     for row in rows:
-        run(row, models[row], args.workers, args.min_utility)
+        if args.retime:
+            retime(row, models[row])
+        else:
+            run(row, models[row], args.workers, args.min_utility)
     print_tables(write())
 
 
