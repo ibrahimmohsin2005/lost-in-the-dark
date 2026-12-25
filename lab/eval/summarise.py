@@ -234,8 +234,9 @@ def summarise(rows: dict[str, dict], claims: list | None = None, verified: dict 
     for robot in ids:
         meta = rows[robot]["meta"]
         robots[robot] = {
-            "name": NAMES[robot], "timed": {"date": meta.get("timed_date", meta["date"]),
-                                            "commit": meta.get("timed_commit", meta["commit"])},
+            "name": NAMES[robot],
+            # When the decision times were measured; null where a later measurement did not record it.
+            "timed": {"date": meta.get("timed_date"), "commit": meta.get("timed_commit")},
             "sensorPx": meta["sensor_px"], "sizeMB": meta["size_mb"], "params": meta["params"],
             "decisionMs": meta["decision_ms"], "networkMs": meta["network_ms"],
             "modelSha256": meta["model_sha256"], "minUtility": meta.get("min_utility"),
