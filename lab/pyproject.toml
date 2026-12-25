@@ -17,6 +17,7 @@ packages = ["darklab"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = ["slow: whole races; leave out with -m 'not slow'"]
 norecursedirs = [".*", "vendor*", "*.egg-info"]
 filterwarnings = [

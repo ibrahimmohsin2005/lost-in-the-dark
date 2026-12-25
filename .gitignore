@@ -14,3 +14,4 @@ __pycache__/
 *.pth
 site/public/ort/
 *.egg-info/
+lab/train/out/
