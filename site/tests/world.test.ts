@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { startPx, type Maze } from '../src/engine/grid';
+import gallery from '../public/data/gallery.json';
+import { decode, startPx, type Maze } from '../src/engine/grid';
 import { buildBeacon } from '../src/engine/graphBeacon';
 import { FREE_PX, lineOffsets, UNKNOWN_PX, WALL_PX, WIDTH } from '../src/engine/pixels';
 import type { Policy } from '../src/engine/policy';
@@ -175,5 +176,22 @@ describe("HDPlanner's graph", () => {
     const useful = [...graph.utility.keys()].filter((i) => graph.utility[i]! > 0);
     expect(useful.length).toBeGreaterThan(25);
     expect(graph.beacons).toEqual(useful.slice(0, 25));
+  });
+});
+
+// R35: `ours` counts a point from 4 frontier points in view; Large-Scale's weights as published need 5.
+describe('the minimum utility', () => {
+  it('is 4 for ours and stays 5 for Large-Scale', async () => {
+    const lowest = async (id: 'large' | 'ours') => {
+      let least = Infinity;
+      for (const { code } of gallery.slice(0, 20)) {
+        const maze = decode(code);
+        const explorer = new Explorer(id, new World(maze), startPx(maze), firstMove);
+        for (const u of (await explorer.plan()).graph.utility) if (u) least = Math.min(least, u);
+      }
+      return least;
+    };
+    expect(await lowest('ours')).toBe(4);
+    expect(await lowest('large')).toBe(5);
   });
 });
