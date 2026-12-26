@@ -59,7 +59,16 @@ Measured twice, on live-site races, not on the 300 test mazes. The two runs defi
 What both support: most of the time they do not walk through it, and telling them does not make them go more often. How often they do is NOT settled (about 1 in 16 or 1 in 4), so quote no single figure and do not write "never" or "ignore". Measure it properly before making it a headline.
 
 ## 3. We trained our own explorer, and why it did or didn't help
-Asked for by the user. To be filled in when the Colab result is back.
+Asked for by the user. **Result (2026-12-26): the training did not measurably help.** 1,000 runs, 7,808 updates, about 2 hours on a free Colab T4. On the 200 held-back mazes, main count:
+
+| Version | Changed finished | Unchanged finished | Route unchanged | Route changed |
+|---|---|---|---|---|
+| Large-Scale as released (minimum 5) | 195 | 199 | - | - |
+| Large-Scale, minimum 4, no training | 197 | 198 | within 1% | within 1% |
+| ours, 500 runs (minimum 4) | 197 | 199 | +0.4% | -0.5% |
+| ours, 1,000 runs (minimum 4), chosen by the rule | 198 | 198 | +1.0% | +0.6% |
+
+Likely reasons: a short run (the authors trained about 3 days), a starting model with little left to learn, and a weakness that sits mostly in the fixed minimum, which training cannot change. Not raced on the 300 test mazes.
 
 - What: Large-Scale trained further on mazes whose walls change; 1,000 practice runs on free Colab.
 - Before (200 practice mazes held back, strict count): 199 finished unchanged, 153 changed.
