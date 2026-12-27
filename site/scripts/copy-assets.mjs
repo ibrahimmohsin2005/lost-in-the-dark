@@ -37,7 +37,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 `);
 
-for (const id of ['ariadne', 'large', 'hdplanner']) {
+for (const id of ['ariadne', 'large', 'hdplanner', 'ours']) {
   for (const file of [`${id}.onnx`, `LICENSE-${id}.txt`]) {
     if (!existsSync(new URL(`public/models/${file}`, site))) {
       console.error(`public/models/${file} is missing: run  python -m darklab.export`);

@@ -163,9 +163,9 @@ test('an explorer that could not be measured is named', async ({ page }) => {
   await page.goto('/#findings');
   await button(page, 'Measure on this PC').click();
   await expect(page.getByTestId('timing-status')).toContainText('Measured on this computer', { timeout: 80_000 });
-  await expect(page.getByTestId('timing-status')).toContainText("Not measured: Large-Scale (couldn't load), Ours (not in the race)");
+  await expect(page.getByTestId('timing-status')).toContainText("Not measured: Large-Scale (couldn't load).");
   await expect(page.getByTestId('here-large')).toHaveText("couldn't load");
-  await expect(page.getByTestId('here-ours')).toHaveText('not in the race');
+  await expect(page.getByTestId('here-ours')).toContainText('ms');
 });
 
 test('a race result leads to the findings', async ({ page }) => {

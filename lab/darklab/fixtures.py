@@ -1,6 +1,6 @@
 """Write the races the TypeScript engine must reproduce move for move.
 
-Usage: python -m darklab.fixtures
+Usage: python -m darklab.fixtures [robot ...]
 One file per robot, site/tests/fixtures/parity-{id}.json. Every maze is from the
 authors' `train` folder, never an evaluation one. 25 races run unchanged and 25
 with edits before decisions 4, 8, 12 and 16. `graphs` holds [nodes, edges,
@@ -13,6 +13,7 @@ with a real policy refuses a move; the TypeScript tests cover that with their ow
 """
 import json
 import random
+import sys
 from pathlib import Path
 
 from darklab import robots
@@ -21,7 +22,7 @@ from darklab.grid import COLS, ROWS, Maze, encode, from_png
 LAB = Path(__file__).resolve().parents[1]
 TRAIN = LAB / "vendor" / "ariadne" / "DungeonMaps" / "train"
 OUT = LAB.parent / "site" / "tests" / "fixtures"
-ROBOTS = ("ariadne", "large", "hdplanner")
+ROBOTS = ("ariadne", "large", "hdplanner", "ours")
 SEED = 2026
 RACES = 50  # the second half has edits
 EDIT_STEPS = (4, 8, 12, 16)
@@ -31,6 +32,7 @@ EXTRA = {  # (maze, seed of its edits), found by searching for waits
     "ariadne": (("img_679.png", 73), ("img_978.png", 15), ("img_1913.png", 17)),
     "large": (("365.png", 133), ("658.png", 14), ("img_4135.png", 13)),
     "hdplanner": (("img_373.png", 112), ("658.png", 29), ("img_323.png", 31)),
+    "ours": (),  # it waits by the same code as large
 }
 
 
@@ -77,7 +79,7 @@ def race(policy: robots.Policy, robot_id: str, name: str, maze: Maze, edits: lis
 def main() -> None:
     names = sorted(path.name for path in TRAIN.glob("*.png"))
     names = random.Random(SEED).sample(names, RACES)
-    for robot_id in ROBOTS:
+    for robot_id in sys.argv[1:] or ROBOTS:
         policy = _Recording(robot_id)
         races = []
         for i, name in enumerate(names):

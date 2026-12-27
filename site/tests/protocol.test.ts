@@ -300,7 +300,7 @@ describe('the words on the race screen', () => {
     expect(editWords('smash', { ok: true, announced: true })).toBe('Wall smashed. The explorers know.');
     expect(editWords('drop', { ok: false, why: 'robot' })).toBe('Too close to an explorer.');
     // Nothing is claimed about ground nobody has seen.
-    expect(editWords('drop', { ok: true, unseen: 'all' })).toBe("Done. You'll see it when an explorer gets there.");
+    expect(editWords('drop', { ok: true, unseen: 'all' })).toBe("Done. The explorers won't know until they see it.");
     expect(editWords('smash', { ok: true, unseen: 'part' })).toBe('Done.');
     expect(doing('x', 'trapped', null, 'stopped')).toEqual({ words: 'Sees nowhere new to go', alarm: false });
     expect(doing('x', 'trapped', null, 'walled in').words).toBe('TRAPPED: no way on');
@@ -344,7 +344,7 @@ describe('loading that goes quiet', () => {
     vi.advanceTimersByTime(6000);
     expect(engine.settled()).toBe(true);
     expect(engine.ready()).toEqual(['ariadne']);
-    expect(engine.failed()).toEqual(['large', 'hdplanner']);
+    expect(engine.failed()).toEqual(['large', 'hdplanner', 'ours']);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -374,16 +374,16 @@ describe('a model that failed', () => {
       },
     );
     const engine = createEngine();
-    for (const robot of ['ariadne', 'large'] as const) speak({ data: { type: 'ready', robot } });
+    for (const robot of ['ariadne', 'large', 'ours'] as const) speak({ data: { type: 'ready', robot } });
     speak({ data: { type: 'failed', robot: 'hdplanner', message: '404' } });
     engine.refresh();
     engine.retry();
     engine.retry();
-    expect(posted.map((m) => m.type === 'load' && m.models.map((x) => x.id))).toEqual([['ariadne', 'large', 'hdplanner'], ['hdplanner']]);
+    expect(posted.map((m) => m.type === 'load' && m.models.map((x) => x.id))).toEqual([['ariadne', 'large', 'hdplanner', 'ours'], ['hdplanner']]);
     // Nobody waits for it: it counts as failed until it is here.
     expect(engine.settled()).toBe(true);
     speak({ data: { type: 'ready', robot: 'hdplanner' } });
-    expect(engine.ready()).toEqual(['ariadne', 'large', 'hdplanner']);
+    expect(engine.ready()).toEqual(['ariadne', 'large', 'hdplanner', 'ours']);
     expect(workers).toBe(1);
     vi.useRealTimers();
     vi.unstubAllGlobals();

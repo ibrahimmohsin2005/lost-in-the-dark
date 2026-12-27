@@ -68,7 +68,7 @@ test('a slow download is waited for, shown as it comes, and not called a failure
     { timeout: 120_000 },
   );
   expect(await page.locator('body').innerText()).not.toContain("couldn't load");
-  await expect(page.locator('.tag')).toHaveCount(3);
+  await expect(page.locator('.tag')).toHaveCount(4);
   // Once: onnxruntime uses the bytes the worker fetched.
   expect(fetched).toBe(1);
 });

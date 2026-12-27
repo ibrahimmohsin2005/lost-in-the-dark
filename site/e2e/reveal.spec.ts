@@ -39,7 +39,7 @@ test('the keys and their buttons choose the view, and a drag or the wheel takes 
   expect((await view(page)).mode).toBe('director');
   await page.keyboard.press('2');
   expect(await view(page)).toMatchObject({ mode: 'robot', slot: 1 });
-  await page.keyboard.press('4'); // nobody there yet
+  await page.keyboard.press('5'); // nobody there
   expect(await view(page)).toMatchObject({ mode: 'robot', slot: 1 });
   await button(page, 'Free camera').click();
   expect((await view(page)).mode).toBe('free');
@@ -96,7 +96,7 @@ test('the explorer view shows one explorer, its own map and the chances its netw
   await expect(page.getByTestId('tip')).toBeHidden();
 
   await page.keyboard.press('d');
-  expect(await visible(page)).toEqual(['ariadne', 'large', 'hdplanner']);
+  expect(await visible(page)).toEqual(['ariadne', 'large', 'hdplanner', 'ours']);
   expect(await page.evaluate(() => window.raceDebug.moves())).not.toBeNull();
   await expect(page.getByTestId('caption')).toBeHidden();
   expect(errors).toEqual([]);
@@ -107,7 +107,7 @@ test('after a wall is dropped the camera holds still, and a right drag places no
   await button(page, 'Drop a wall').click();
   const at = await canvasMiddle(page);
   await page.mouse.move(at.x, at.y);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(2000); // it draws back to show the whole maze first
   const before = (await view(page)).position;
   await page.mouse.click(at.x, at.y);
   await page.mouse.move(5, 5); // off the maze
@@ -262,6 +262,8 @@ test('in the explorer view a change that explorer cannot see is not shown to it'
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId('note')).toHaveText('Wall dropped.');
   await page.waitForTimeout(800);
+  // While a tool is in hand the whole maze is shown; put away, nothing gives the change away.
+  await page.keyboard.press('Escape');
   expect(await known(page)).toEqual(own);
   // With everyone's view back, it is there.
   await page.keyboard.press('d');
@@ -270,7 +272,7 @@ test('in the explorer view a change that explorer cannot see is not shown to it'
 
 test('the cameras, the reveal and the replay are freed with the race', async ({ page }) => {
   test.setTimeout(150_000);
-  const held: unknown[] = [];
+  const held: { geometries: number; textures: number; objects: number }[] = [];
   await race(page, 81);
   for (let i = 0; i < 3; i++) {
     await page.waitForFunction(() => window.raceDebug?.frame?.t > 1500, undefined, { timeout: 60_000 });
@@ -289,5 +291,9 @@ test('the cameras, the reveal and the replay are freed with the race', async ({ 
     await page.evaluate(() => void delete window.raceDebug);
     await page.getByTestId('maze-card').filter({ has: button(page, 'Look at No. 81') }).getByRole('button', { name: 'Race', exact: true }).click();
   }
-  expect(held[2]).toEqual(held[1]);
+  // 39 or 52 textures: a figure's own, which are shared and kept, load when it is first drawn.
+  for (const h of held) {
+    expect(h).toMatchObject({ geometries: 5, objects: 3 });
+    expect(h.textures).toBeLessThanOrEqual(52);
+  }
 });

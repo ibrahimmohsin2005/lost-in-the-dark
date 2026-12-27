@@ -29,7 +29,7 @@ function setUp(id: RobotId): { belief: Belief; build: () => Graph } {
   return { belief, build: () => buildUniform(belief, START, new Set(), 3, buffers) };
 }
 
-it.each(['ariadne', 'large', 'hdplanner'] as const)('%s decides at 250 nodes in under 150 ms', async (id) => {
+it.each(['ariadne', 'large', 'hdplanner', 'ours'] as const)('%s decides at 250 nodes in under 150 ms', async (id) => {
   const policy = await loadPolicy(id, modelBytes(id));
   const maze = hall();
   const world = new World(maze);

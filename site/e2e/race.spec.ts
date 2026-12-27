@@ -38,7 +38,7 @@ const unseen = (page: Page): Promise<[number, number]> =>
       for (let c = 36; c > 1; c--) {
         const { x, y } = window.raceDebug.screenOf(c, r);
         const inside = x > box.left + 40 && x < box.right - 40 && y > box.top + 40 && y < box.bottom - 40;
-        if (inside && [0, 1, 40, 41].every((d) => window.raceDebug.known[r * 40 + c + d] === 0)) return [c, r] as [number, number];
+        if (inside && [0, 1, 40, 41].every((d) => !window.raceDebug.found(r * 40 + c + d))) return [c, r] as [number, number];
       }
     throw new Error('everything on screen has been seen');
   });
@@ -55,7 +55,7 @@ test('a race on the first map runs to its result, and can be run again', async (
   await button(page, '4x').click();
   await running(page);
   await expect(ranking(page)).toBeVisible({ timeout: 80_000 });
-  await expect(ranking(page).locator('li')).toHaveCount(3);
+  await expect(ranking(page).locator('li')).toHaveCount(4);
   await expect(ranking(page)).toContainText('Explored the maze');
   // The numbers on the result are the race's own.
   const last = await state(page);
@@ -96,20 +96,20 @@ test('the loading hall shows each download and then races', async ({ page, conte
   await choose(page, 1);
   await expect(page.getByTestId('loading-ariadne')).toContainText('Ready');
   await expect(page.getByTestId('loading-large')).not.toContainText('Ready');
-  await expect(page.locator('.tag')).toHaveCount(3);
+  await expect(page.locator('.tag')).toHaveCount(4);
   await expect(button(page, 'All maps')).toBeVisible();
   release();
   await running(page);
   await expect(page.locator('.loading-hall')).toHaveCount(0);
 });
 
-test('one network that cannot be fetched: the other two race, and the screen says which is missing', async ({ page, context }) => {
+test('one network that cannot be fetched: the others race, and the screen says which is missing', async ({ page, context }) => {
   await context.route('**/hdplanner.onnx', (route) => route.abort());
   await choose(page, 1);
   await running(page);
   await expect(runner(page, 'hdplanner')).toContainText("HDPlanner couldn't load");
-  await expect(page.locator('.tag')).toHaveCount(2);
-  expect((await state(page)).robots.map((r: any) => r.id)).toEqual(['ariadne', 'large']);
+  await expect(page.locator('.tag')).toHaveCount(3);
+  expect((await state(page)).robots.map((r: any) => r.id)).toEqual(['ariadne', 'large', 'ours']);
 });
 
 test('no network at all: an error with a Retry button, which works', async ({ page, context }) => {
@@ -119,10 +119,10 @@ test('no network at all: an error with a Retry button, which works', async ({ pa
   await context.unroute('**/*.onnx');
   await button(page, 'Retry').click();
   await running(page);
-  await expect(page.locator('.tag')).toHaveCount(3);
+  await expect(page.locator('.tag')).toHaveCount(4);
 });
 
-test('a model that stops working mid-race is named, and the other two finish', async ({ page }) => {
+test('a model that stops working mid-race is named, and the others finish', async ({ page }) => {
   await choose(page, 1);
   await button(page, '4x').click();
   await running(page);
@@ -132,7 +132,7 @@ test('a model that stops working mid-race is named, and the other two finish', a
   await expect(ranking(page).locator('li').last()).toContainText('Large-Scale stopped working');
   const last = await state(page);
   expect(last.robots.filter((r: any) => r.end !== 'error').every((r: any) => r.share > 0.9)).toBe(true);
-  // The next race has all three again.
+  // The next race has all four again.
   await button(page, 'Race again').click();
   await running(page);
   await expect(runner(page, 'large')).toContainText('Exploring');
@@ -173,7 +173,7 @@ test('an explorer that only sees nowhere new to go is not marked as trapped', as
   const { robots } = await state(page);
   const waiting = robots.filter((r: any) => r.status === 'trapped');
   expect(waiting.some((r: any) => r.waiting === 'stopped')).toBe(true);
-  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner' };
+  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner', ours: 'Ours' };
   for (const r of waiting) {
     const tag = page.locator('.tag').filter({ hasText: names[r.id] });
     if (r.waiting === 'stopped') await expect(tag).not.toContainText('TRAPPED');
@@ -220,7 +220,7 @@ test('pause stops the clock; walls change by clicking, with plain refusals', asy
   // On ground nobody has seen: the same words whether or not anything changes there.
   await button(page, 'Smash a wall').click();
   const dark = await unseen(page);
-  const done = "Done. You'll see it when an explorer gets there.";
+  const done = "Done. The explorers won't know until they see it.";
   await clickBlock(page, ...dark);
   await expect(note(page)).toHaveText(done);
   await clickBlock(page, ...dark);
@@ -236,13 +236,13 @@ test('walls dropped one after another, as fast as they can be clicked, all count
   const blocks: [number, number][] = await page.evaluate(() => {
     const found: [number, number][] = [];
     const box = document.querySelector('#app > canvas')!.getBoundingClientRect();
-    const { known, truth, screenOf } = window.raceDebug;
+    const { found: seen, truth, screenOf } = window.raceDebug;
     for (let r = 26; r > 1 && found.length < 5; r--)
       for (let c = 36; c > 1 && found.length < 5; c--) {
         const { x, y } = screenOf(c, r);
         const inside = x > box.left + 40 && x < box.right - 40 && y > box.top + 40 && y < box.bottom - 40;
         const cells = [0, 1, 40, 41].map((d) => r * 40 + c + d);
-        if (inside && cells.every((i) => known[i] === 0 && truth[i] === 1) && found.every(([a, b]) => Math.abs(a - c) > 2 || Math.abs(b - r) > 2)) found.push([c, r]);
+        if (inside && cells.every((i) => !seen(i) && truth[i] === 1) && found.every(([a, b]) => Math.abs(a - c) > 2 || Math.abs(b - r) > 2)) found.push([c, r]);
       }
     return found;
   });
@@ -385,7 +385,7 @@ test('each explorer shows where it is heading, and stops when the race does', as
 
 test('the goal is said at the start, and the result names who won', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Three explorers race to map all of it in the dark.')).toBeVisible();
+  await expect(page.getByText('Four explorers race to map all of it in the dark.')).toBeVisible();
   await choose(page, 1);
   await running(page);
   await page.waitForTimeout(2000);
@@ -393,7 +393,7 @@ test('the goal is said at the start, and the result names who won', async ({ pag
   await expect(page.getByTestId('banner')).toBeHidden({ timeout: 6000 });
   await button(page, '4x').click();
   await expect(ranking(page)).toBeVisible({ timeout: 80_000 });
-  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner' };
+  const names: Record<string, string> = { ariadne: 'ARiADNE', large: 'Large-Scale', hdplanner: 'HDPlanner', ours: 'Ours' };
   const last = await state(page);
   const winner = last.robots.find((r: any) => r.id === last.ranking[0]);
   expect(winner.end).toBe('explored');
@@ -421,7 +421,7 @@ test('the statistics shown are the record of the race just run', async ({ page }
   expect(await cells('Maze mapped')).toEqual(each((r) => (r.share >= 1 ? '100%' : `${(Math.floor(r.share * 1000 + 1e-6) / 10).toFixed(1)}%`)));
   await expect(page.getByRole('dialog')).toContainText('Complete means less than about one square is still unseen.');
   expect(await cells('Squares walked to reach 90%')).toEqual(each((r) => (r.at90 === null ? 'not reached' : squares(r.at90))));
-  expect((await cells('Squares walked')).slice(0, 3)).toEqual(each((r) => squares(r.distance)));
+  expect((await cells('Squares walked')).slice(0, 4)).toEqual(each((r) => squares(r.distance)));
   expect(await cells('Time to finish')).toEqual(each((r) => (r.finishedAt === null ? 'not finished' : time(r.finishedAt))));
   expect(await cells('Floor mapped per square walked')).toEqual(each((r) => (r.area / 256 / (r.distance / 16)).toFixed(1)));
   expect(await cells('Decisions made')).toEqual(each((r) => String(timings[r.id].acted)));
@@ -429,7 +429,7 @@ test('the statistics shown are the record of the race just run', async ({ page }
   expect(await cells('Turned back by a dropped wall')).toEqual(each((r) => String(r.turnedBack)));
   // The curve ends where the explorer did.
   for (const r of robots) expect(r.curve.at(-1)).toEqual([r.distance, r.share]);
-  await expect(page.locator('.chart polyline.line')).toHaveCount(3);
+  await expect(page.locator('.chart polyline.line')).toHaveCount(4);
   await expect(page.getByRole('dialog')).toContainText('The audience used the wall tools once in this race.');
   await expect(page.getByRole('dialog')).toContainText('not the paper benchmark');
   await page.locator('.chart').hover({ position: { x: 200, y: 100 } });

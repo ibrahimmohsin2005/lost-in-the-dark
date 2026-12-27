@@ -11,10 +11,11 @@ import { runRace, type Edit, type Trace } from '../../src/engine/world';
 import hdplanner from '../fixtures/parity-hdplanner.json';
 import ariadne from '../fixtures/parity-ariadne.json';
 import large from '../fixtures/parity-large.json';
+import ours from '../fixtures/parity-ours.json';
 
 export const SHARDS = 5;
-export const ROBOTS = ['ariadne', 'large', 'hdplanner'] as const;
-const FIXTURES = { ariadne, large, hdplanner };
+export const ROBOTS = ['ariadne', 'large', 'hdplanner', 'ours'] as const;
+const FIXTURES = { ariadne, large, hdplanner, ours };
 
 interface Recorded extends Omit<Trace, 'path'> {
   maze: string;

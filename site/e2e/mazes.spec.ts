@@ -101,7 +101,7 @@ test('Hard #81: carve a copy, reset it, and race it', async ({ page }) => {
   await button(page, 'Race!').click();
   await expect(page.getByTestId('maze-name')).toHaveText('Custom, based on Hard #81');
   await page.waitForFunction(() => window.raceDebug?.frame?.t > 0, undefined, { timeout: 60_000 });
-  await expect(page.locator('.tag')).toHaveCount(3);
+  await expect(page.locator('.tag')).toHaveCount(4);
   await expect(page.locator('.editor')).toHaveCount(0);
   await button(page, 'Edit maze').click();
   await boardUp(page);

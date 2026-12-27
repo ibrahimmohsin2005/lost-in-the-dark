@@ -106,34 +106,53 @@ test('beside an explorer the marker is grey and the drop is refused', async ({ p
   expect(await marker()).toMatchObject({ shown: true, grey: false });
 });
 
-test('on ground nobody has seen, nothing moves whatever is done there', async ({ page }) => {
+test('a wall tool lifts the darkness for the audience alone, and it returns with the tool put away', async ({ page }) => {
+  const errors = watch(page);
   await race(page, 81);
   await button(page, 'Pause').click();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(800);
+  const look = () =>
+    page.evaluate(() => {
+      const { known, truth, frame } = window.raceDebug;
+      return {
+        dark: known.filter((v: number) => v === 0).length,
+        right: known.every((v: number, i: number) => v === (truth[i] ? 1 : 2)),
+        told: JSON.stringify(frame.robots.map((r: any) => r.area)),
+      };
+    });
+  const before = await look();
+  expect(before.dark).toBeGreaterThan(200);
   const dark: [number, number] = await page.evaluate(() => {
-    const { known, screenOf } = window.raceDebug;
-    const box = document.querySelector('#app > canvas')!.getBoundingClientRect();
-    for (let r = 26; r > 1; r--)
-      for (let c = 36; c > 1; c--) {
-        const { x, y } = screenOf(c, r);
-        if (x > box.left + 40 && x < box.right - 40 && y > box.top + 40 && y < box.bottom - 40 && [0, 1, 40, 41].every((d) => known[r * 40 + c + d] === 0)) return [c, r];
-      }
+    const { known, truth } = window.raceDebug;
+    for (let r = 26; r > 1; r--) for (let c = 36; c > 1; c--) if ([0, 1, 40, 41].every((d) => known[r * 40 + c + d] === 0 && truth[r * 40 + c + d] === 1)) return [c, r];
     throw new Error('everything has been seen');
   });
-  await page.evaluate(() => {
-    window.stirred = 0;
-    window.raceDebug.sample = () => {
-      const now = window.raceDebug.effects();
-      window.stirred = Math.max(window.stirred, now.falling + now.dust + now.chunks + now.flash + now.shake);
-    };
-  });
-  for (const name of ['Drop a wall', 'Smash a wall']) {
-    await button(page, name).click();
-    await edit(page, ...dark);
-    await expect(page.getByTestId('note')).toHaveText("Done. You'll see it when an explorer gets there.");
-    await page.waitForTimeout(700);
-  }
-  expect(await page.evaluate(() => window.stirred)).toBe(0);
+  await button(page, 'Drop a wall').click();
+  await expect.poll(look).toMatchObject({ dark: 0, right: true, told: before.told });
+  await page.waitForTimeout(2000); // the camera draws back
+  await page.screenshot({ path: 'test-results/tool-on.png' });
+  // The wall that falls on ground no explorer has seen is seen to fall, and stands.
+  await edit(page, ...dark);
+  await expect(page.getByTestId('note')).toHaveText("Done. The explorers won't know until they see it.");
+  await expect.poll(async () => (await effects(page)).falling).toBe(0);
+  expect(await look()).toMatchObject({ dark: 0, right: true, told: before.told });
+  // In an explorer's own view too, and from one tool straight to the other.
+  await page.keyboard.press('1');
+  await button(page, 'Smash a wall').click();
+  await expect.poll(look).toMatchObject({ dark: 0, right: true });
+  await page.keyboard.press('d');
+  await button(page, 'Smash a wall').click();
+  await expect.poll(look).toMatchObject({ dark: before.dark });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/tool-off.png' });
+  // A race ended with a tool in hand still burns back from the dark to its result.
+  await button(page, 'Drop a wall').click();
+  await button(page, 'End race').click();
+  await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
+  await button(page, 'Race again').click();
+  await page.waitForFunction(() => window.raceDebug?.frame?.t < 6000 && window.raceDebug.frame.t > 500);
+  expect((await look()).dark).toBeGreaterThan(200);
+  expect(errors).toEqual([]);
 });
 
 test('with reduced motion a wall appears without falling or shaking', async ({ page }) => {

@@ -42,7 +42,7 @@ export function editWords(kind: EditKind, result: EditResult): string {
   if (result.ok) {
     // Where nobody has looked, nothing is claimed about what was there.
     if (result.announced) return 'Wall smashed. The explorers know.';
-    if (result.unseen === 'all') return "Done. You'll see it when an explorer gets there.";
+    if (result.unseen === 'all') return "Done. The explorers won't know until they see it.";
     if (result.unseen) return 'Done.';
     return kind === 'drop' ? 'Wall dropped.' : 'Wall smashed.';
   }

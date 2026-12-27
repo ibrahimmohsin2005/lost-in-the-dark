@@ -124,6 +124,7 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
     over = true;
     outro = 0;
     tool = null;
+    dungeon.fog.bare(null);
     hud.lock();
     picker.hide();
     views.lock();
@@ -197,11 +198,14 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
       if (recording) reveal!.skip();
     },
     tool(kind) {
+      const first = !tool;
       tool = kind;
+      // Every wall is shown to whoever is about to change one; the explorers learn nothing by it.
+      dungeon.fog.bare(kind && !reveal ? truth : null);
       camera.armed(!!kind);
       if (kind) {
         pickedAt = now;
-        camera.widen();
+        camera.widen(first);
       }
       if (!kind) picker.hide();
       noteLeft = 0;
@@ -262,12 +266,13 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
       if (discovered(dungeon.fog.known, event.c, event.r)) {
         camera.director.note({ type: 'edit', x: event.c + 1 - COLS / 2, z: event.r + 1 - ROWS / 2 });
       }
-      // In the explorer view a wall moves only if that explorer sees it change.
+      // In the explorer view a wall moves only if that explorer sees it change, or the whole maze is shown.
       const mine = viewed === null ? undefined : next.maps.find((m) => m.id === ids[viewed!]);
       const value = event.kind === 'drop' ? 2 : 1;
-      if (viewed === null || cells.some((i) => mine?.sensing[i] && mine.known[i] === value)) dungeon.effects[event.kind](event.c, event.r);
+      if (viewed === null || tool || cells.some((i) => mine?.sensing[i] && mine.known[i] === value)) dungeon.effects[event.kind](event.c, event.r);
       else for (const i of cells) dungeon.fog.observe(i % COLS, Math.floor(i / COLS), event.kind === 'drop');
       for (const i of cells) truth[i] = event.kind === 'drop' ? 0 : 1;
+      if (tool) dungeon.fog.bare(truth);
       countdown.restart();
       changes++;
     }
@@ -416,6 +421,8 @@ export function createRunning(maze: Maze, context: RaceContext, { again, replay 
   const debug: Record<string, unknown> = {
     truth,
     known: dungeon.fog.known,
+    /** Whether an explorer has seen it, whatever is shown. */
+    found: (i: number) => !!frame?.maps.some((m) => m.known[i] !== 0),
     drawn: () => dungeon.robots.map((r) => ({ id: r.id, x: r.object.position.x, z: r.object.position.z })),
     screenOf: picker.screenOf,
     marker: picker.marker,

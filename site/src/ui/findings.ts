@@ -8,7 +8,7 @@ import { createEngine, type Engine } from './engine';
 import { conditionName, distanceChart, finishedChart, pct, walked, wear } from './findingsCharts';
 import { conditionsOf, matchedOf, parseReport, rowsOf, type Report, type Row } from './findingsData';
 import { modelsSection } from './findingsModels';
-import { papersSection } from './findingsPapers';
+import { oursSection, papersSection } from './findingsPapers';
 import { headline, likelyReason, list, rankable } from './headline';
 import { textures } from './textures';
 import './ui.css';
@@ -238,6 +238,7 @@ function render(report: Report, engine: () => Engine) {
     fullTable(report, rows),
     models.element,
     papersSection(report, rows),
+    oursSection(),
     caveats(rows),
     el('p', { class: 'measured' }, [date && `Measured ${date.slice(0, 10)}`, commit && `code ${commit}`].filter(Boolean).join(', ')),
   ];

@@ -61,6 +61,18 @@ function claim(c: Claim, report: Report) {
   );
 }
 
+/** The fourth explorer: ours, not a paper's. Figures from docs/report/notes.md, section 3. */
+export function oursSection() {
+  return el(
+    'section',
+    { class: 'card-sheet', 'data-testid': 'ours' },
+    el('h2', {}, 'Our own explorer'),
+    el('p', {}, 'The fourth explorer in the race, “Ours”, does not come from a paper. We took Large-Scale’s trained network, trained it for 1,000 more runs on mazes whose walls change, and let it count smaller unseen corners: 4 points on the edge of the unseen instead of 5.'),
+    el('p', {}, 'On 200 other mazes, with walls dropped and smashed, it finished 198. The original Large-Scale finished 195, and with the smaller limit but no extra training it finished 197. Those are too close to say that the training helped.'),
+    el('p', { class: 'small' }, 'It is not in the charts and tables on this page, because it was not run on these 300 test mazes.'),
+  );
+}
+
 /** `report` is null when the results could not be read: the papers still stand. */
 export function papersSection(report: Report | null, rows: readonly Row[]) {
   return el(

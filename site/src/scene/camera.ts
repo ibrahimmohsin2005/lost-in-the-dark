@@ -194,11 +194,11 @@ export function createCamera(stage: Stage) {
       if (inHand) director.widen();
       asked();
     },
-    /** A wall tool is in hand: the whole map, so that any of it can be aimed at. */
-    widen() {
+    /** A wall tool is in hand: the whole map, so that any of it can be aimed at. `grown`: more of it is shown than a moment ago. */
+    widen(grown = false) {
       if (mode !== 'director') return;
       // Already there: nothing moves under a hand that is about to aim.
-      const there = director.shot.kind === 'wide' && shot === director.shot && goal && pose.position.distanceTo(goal.position) < NEAR;
+      const there = !grown && director.shot.kind === 'wide' && shot === director.shot && goal && pose.position.distanceTo(goal.position) < NEAR;
       director.widen();
       if (!there) finishing = MOVE_S;
     },

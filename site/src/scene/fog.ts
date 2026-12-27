@@ -28,6 +28,11 @@ export interface Fog {
    * a change by hand they have not seen is left out.
    */
   setView(mask: [number, number, number, number], byHand?: boolean): void;
+  /**
+   * Shows the whole maze as it stands (1 for floor), whatever anyone knows, or
+   * with null only what has been discovered again. Give it anew after a change.
+   */
+  bare(truth: Uint8Array | null): void;
   /** Lifts the mist, for the end of a race. */
   burnAway(): void;
   /** What the chosen explorers know between them. */
@@ -137,9 +142,12 @@ export function createFog(): Fog {
   const layers = object.children as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[];
   const alphas = layers.map((m) => m.material.uniforms.uAlpha!.value as number);
   let burn: number | undefined;
+  let truth: Known | null = null;
+  /** How far the mist is lifted while the whole maze is shown. */
+  let lift = 0;
 
   const join = () => {
-    const next = joinKnown(all, mask, handed ? hand : none);
+    const next = truth ?? joinKnown(all, mask, handed ? hand : none);
     if (next.every((v, i) => v === known[i])) return;
     known.set(next);
     version++;
@@ -169,6 +177,10 @@ export function createFog(): Fog {
       handed = byHand;
       join();
     },
+    bare(cells) {
+      truth = cells && Uint8Array.from(cells, (v) => (v ? FLOOR : WALL));
+      join();
+    },
     burnAway() {
       burn ??= 0;
     },
@@ -186,10 +198,11 @@ export function createFog(): Fog {
       const share = 1 - Math.exp(-EASE * dt);
       soft.step(share);
       field.step(share);
-      if (burn !== undefined && burn < 1) {
-        burn = Math.min(1, burn + dt / BURN_S);
-        layers.forEach((m, i) => (m.material.uniforms.uAlpha!.value = alphas[i]! * (1 - burn!)));
-      }
+      const goal = truth ? 1 : 0;
+      if ((burn === undefined || burn === 1) && lift === goal) return;
+      if (burn !== undefined) burn = Math.min(1, burn + dt / BURN_S);
+      lift = Math.abs(goal - lift) < 0.01 ? goal : lift + (goal - lift) * share;
+      layers.forEach((m, i) => (m.material.uniforms.uAlpha!.value = alphas[i]! * (1 - (burn ?? 0)) * (1 - lift)));
     },
     setLayers(count) {
       layers.forEach((m, i) => (m.visible = i < count));

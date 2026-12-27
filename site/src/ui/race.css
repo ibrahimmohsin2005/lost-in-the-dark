@@ -331,6 +331,9 @@
   text-align: left;
   font-weight: 500;
 }
+.stats td {
+  white-space: nowrap;
+}
 .stats td.best {
   font-weight: 700;
   text-decoration: underline;
@@ -522,6 +525,51 @@
     padding: 4px 8px;
   }
 }
+/* Four cards, the tools and the controls all in sight on a short screen. */
+@media (max-height: 1000px) {
+  .race-side {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .runners {
+    gap: 6px;
+  }
+  .runner {
+    padding: 4px 10px 5px;
+  }
+  .runner .of {
+    display: none;
+  }
+  .runner .walked {
+    grid-column: 1;
+  }
+  .runner .meter {
+    order: 1;
+    height: 8px;
+    margin: 3px 0;
+  }
+  .runner .state {
+    order: 2;
+  }
+  .runner .walked,
+  .runner .state,
+  .race-note {
+    font-size: clamp(16px, 1.1vw, 20px);
+    line-height: 1.2;
+  }
+  .changes h3 {
+    margin: 0 0 4px;
+  }
+  .race-turn {
+    margin: 0;
+  }
+  .controls {
+    gap: 6px;
+  }
+  .controls .btn {
+    min-height: 38px;
+  }
+}
 .btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -604,7 +652,7 @@
 .reveal-legend ul {
   display: flex;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -612,12 +660,12 @@
 .reveal-legend li {
   display: flex;
   align-items: baseline;
-  gap: 14px;
-  padding: 6px 18px;
-  font: 900 clamp(18px, 1.47vw, 29px) var(--head);
+  gap: 8px;
+  padding: 6px 12px;
+  font: 900 clamp(15px, 1.25vw, 25px) var(--head);
   color: var(--ink);
   background: var(--parch);
-  border-left: 14px solid var(--own);
+  border-left: 10px solid var(--own);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 70%);
 }
